@@ -109,7 +109,12 @@ impl WeightedModel {
         self.cumulative[index + 1] - self.cumulative[index]
     }
 
-    /// The worst-case bits to encode symbol `index`: `log₂(S / wᵢ)`.
+    /// Integer coder bounds using the actual (possibly rescaled) width.
+    pub fn wire_bounds(&self, index: usize) -> crate::WireBounds {
+        crate::WireBounds::symbol(self.width(index), self.total())
+    }
+
+    /// The ideal bits to encode symbol `index`: `log₂(S / wᵢ)`.
     #[must_use]
     pub fn discriminant_bits(&self, index: usize) -> f64 {
         // `u128 -> f64` loses precision beyond 53 bits, but the ratio is a size
@@ -214,8 +219,8 @@ impl one_shot::Model for WeightedModel {
     }
 
     fn symbol(&self, value: Self::B) -> Self::Symbol {
-        // `cumulative` is sorted and starts at 0, so `partition_point` finds the
-        // interval `[cumulative[i], cumulative[i+1])` containing `value`.
+        // `cumulative` is sorted and starts at 0, so `partition_point` finds
+        // the interval `[cumulative[i], cumulative[i+1])` containing `value`.
         let index = self.cumulative.partition_point(|&c| c <= value) - 1;
         // `index < len <= u32::MAX` for any real schema.
         #[allow(clippy::cast_possible_truncation)]

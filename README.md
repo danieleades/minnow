@@ -4,7 +4,7 @@ Minnow is a library for serialising objects into extremely compact binary repres
 
 Minnow is a derive macro and convenience layer over the [Arithmetic-Coding](https://github.com/danieleades/arithmetic-coding) library.
 
-Minnow was originally conceived as a library for creating compact messages for underwater acoustic communications. It is heavily inspired by [Dynamic Compact Control Language (DCCL)](https://libdccl.org/3.0/), and — as shown below — reliably beats DCCL's own worst-case size for the schemas DCCL was designed around, because Minnow spends *fractional* bits per field instead of rounding every field up to a whole number of bits.
+Minnow was originally conceived as a library for creating compact messages for underwater acoustic communications. It is heavily inspired by [Dynamic Compact Control Language (DCCL)](https://libdccl.org/3.0/). Minnow shares fractional bits across fields. Whether this saves a byte depends on the schema, finalisation and framing.
 
 ## Licensing
 
@@ -48,17 +48,14 @@ let output = NavigationReport::decode_bytes(&compressed).unwrap();
 assert_eq!(input, output);
 ```
 
-Minnow builds on **stable** Rust — no nightly toolchain or unstable features required. Decoding operates on untrusted input, so `decode_bytes` returns a `Result<Self, minnow::DecodeError>` rather than panicking: a truncated, corrupt, or malformed byte string is always reported as an error, never undefined behaviour or a crash.
+Minnow builds on **stable** Rust — no nightly toolchain or unstable features required. Decoding returns a `Result` and checks the schema’s length window. Some corrupt or truncated messages still decode successfully. See [Integrity](#integrity).
 
 `NavigationReport` above encodes to **7 bytes** — see [How Minnow compresses](#how-minnow-compresses) for exactly why.
 
 ## How Minnow compresses
 
 Minnow's compression rests on one idea: every encodeable type `T` has a
-**weight** `W(T)` — the number of distinct values it can encode — and the
-number of bits needed to encode *any* value of `T` is `log₂ W(T)`, no more.
-Getting every schema down to that bound, exactly, for every value, is what
-the rest of this section explains.
+**weight** `W(T)` — the number of distinct values it can encode — and a uniform distribution over these values has ideal cost `log₂ W(T)` bits.
 
 ### Weights are a semiring
 
@@ -78,7 +75,7 @@ products into sums of bit counts and turns the enum sum rule into a
 per-variant cost — see [`Weight`](https://docs.rs/minnow/latest/minnow/struct.Weight.html)
 and [`SizeReport`](https://docs.rs/minnow/latest/minnow/struct.SizeReport.html).
 
-### Weighted discriminants: the minimax-optimal encoding
+### Weighted discriminants and ideal minimax cost
 
 A naive enum encoding assigns every variant the same discriminant cost
 (`log₂(variant count)` bits) regardless of how much each variant's payload
@@ -94,17 +91,11 @@ cost(payload of v)      = log2(W(v))
 total                   = log2(S)          — the same, for every v
 ```
 
-That total is identical for every variant, and it equals `log₂ W(T)` for the
-whole sum type. This is not a heuristic: `log₂ W(T)` is the
-information-theoretic minimum worst-case length for a code over `W(T)`
-distinguishable values (no code can beat it, by a basic counting argument),
-and uniform leaves plus weighted discriminants achieve that bound with
-equality for *every* value — not just on average. Encoding terminates with
-at most `TERMINATION_BITS = 2.0` bits of flush overhead beyond that, from
-finalising the arithmetic coder's internal state, so the true worst case is
-`log₂ W(T) + 2` bits. This all falls out automatically from the derive macro:
-no annotation is needed to get weighted discriminants on an enum or
-`Option<T>`.
+With uniform payloads and exact weights this equalises ideal costs at
+`log₂ W(T)`, minimising the largest ideal cost. The derive macro calculates
+these weights automatically. Rescaling large weights, variable-length models,
+integer arithmetic and termination can change the actual length.
+See [Size reports](#size-reports) for the wire guarantee.
 
 **Worked example** — `Option<VehicleClass>`, where `VehicleClass` has three
 unit variants (`W(VehicleClass) = 3`):
@@ -137,13 +128,9 @@ DCCL's formula across several lengths.
 ### Manual weights: optimising for a known prior
 
 `#[encode(weight = N)]` on an enum variant overrides its automatic
-(payload-cardinality) discriminant weight. This subsumes the automatic case
-rather than replacing it: with weights set proportional to *prior
-probability × payload weight*, the induced code minimises **expected**
-length (the classical Shannon-optimal code for a known distribution); with
-the default weights (payload weight only), it minimises **worst-case**
-length. One mechanism, two provable optimality modes, chosen by what you put
-in the attribute.
+(payload-cardinality) discriminant weight. To minimise expected ideal
+discriminant cost, choose weights proportional to variant occurrence
+probabilities. This can increase the worst-case size.
 
 For example, biasing a two-variant enum so one variant is a thousand times
 more likely than the other:
@@ -222,12 +209,22 @@ total: 51.09 bits (7 bytes)
   battery_ok: 1.58 bits
 ```
 
-`total_bytes()` (`7` above) is a genuine upper bound on `encode_bytes().len()`
-for any value of the type: it is `ceil((total_bits + TERMINATION_BITS) / 8)`,
-where `TERMINATION_BITS = 2.0` accounts for the arithmetic coder's flush
-overhead. Under Minnow's default (automatic) weighting every value of a fixed
-schema encodes to the *same* length (up to that termination rounding), so the
-size report is not just an upper bound — it is, in practice, the size.
+`total_bits()` and the best/worst bit methods describe ideal model costs.
+Use `total_bytes()` for a guaranteed upper bound on the actual byte length.
+`Bounded::wire_bounds` supplies the same window to the decoder.
+
+Each symbol narrows an integer interval. The rounding error can accumulate,
+especially near the denominator limit. Minnow bounds the interval change
+using fixed-point arithmetic and independently bounds whole-bit shifts.
+It takes the tighter upper bound at the message boundary, adds two termination
+bits once, then rounds up to bytes. The bound can be conservative.
+For example, a standalone full-range `u32` uses 32 data bits and two
+termination bits, so the byte API writes five bytes.
+
+Hand-written `Bounded` implementations default to one uniform symbol.
+For other models, implement `wire_bounds` using the actual symbol widths,
+`then` for products, `either` for alternatives and `repeat` for arrays.
+A custom report must carry the same bounds.
 
 ## Bounded and unbounded models
 
@@ -237,7 +234,7 @@ The trait surface splits Minnow's two promises apart, in the spirit of
 * **`Encodeable`** is the codec: a `Config` plus encode/decode. It says
   nothing about size — open-ended varints, unbounded sequences, and adaptive
   models are all expressible at this tier.
-* **`Bounded: Encodeable`** is the budget guarantee: `weight()`,
+* **`Bounded: Encodeable`** is the budget guarantee: `weight()`, `wire_bounds()`,
   `worst_case_bits()`/`best_case_bits()`, and `size_report()`. Everything
   DCCL-like — capacity planning, the pre-decode length window — lives here.
 
@@ -331,13 +328,9 @@ plausible length decodes to *some* value of the schema, valid or not.
 Two mitigations are built in, but neither is a full checksum:
 
 * **Length window.** Before decoding, `decode_bytes` validates the input's
-  length against the schema's `[best_case_bits, total_bytes]` window (see
-  [`DecodeError::Length`]). Under uniform (automatic) weighting that window
-  is at most one byte wide, so this reliably catches whole-byte truncation
-  or a message from the wrong schema — but it cannot detect corruption that
-  preserves the byte count. The window comes from the schema's `Bounded`
-  impl, so only bounded schemas have it; `decode_bytes_unvalidated` (the
-  entry point for unbounded schemas) skips it entirely.
+  length against the integer coder bounds. This can detect some truncations
+  and padding. Variable-length fields and skewed probabilities can leave a
+  wide window. Unbounded decoding skips this check.
 * **Symbol validation.** A decoded discriminant or length outside its
   model's valid range is reported as [`DecodeError::InvalidSymbol`] rather
   than causing undefined behaviour or an out-of-bounds access — but a

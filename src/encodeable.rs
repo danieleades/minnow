@@ -142,7 +142,7 @@ pub trait Encodeable {
     /// Every value of a [`Bounded`] schema encodes to a length within a
     /// provable window (see [`DecodeError::Length`]); input outside that
     /// window is rejected without the arithmetic decoder ever running. This
-    /// catches truncation, which the decoder would otherwise mask by
+    /// catches some truncations, which the decoder would otherwise mask by
     /// zero-padding the exhausted stream. The check is what makes this method
     /// a `Bounded` privilege — an unbounded schema has no window to check, and
     /// must use
@@ -162,16 +162,9 @@ pub trait Encodeable {
     where
         Self: Sized + Bounded,
     {
-        // Every value of the schema encodes to a length in
-        // `[ceil(best_case_bits / 8), total_bytes]`. For uniform (automatic)
-        // weighting the two ends coincide, pinning the length exactly and
-        // catching truncation; manual `#[encode(weight)]` overrides widen the
-        // window but it still never rejects a genuinely valid encoding.
-        // Computed from the scalar bit bounds directly — building the full
-        // `SizeReport` tree here would be wasted work on every decode.
-        let expected =
-            crate::report::bytes_for(Self::worst_case_bits(&config) + crate::TERMINATION_BITS);
-        let lower = crate::report::bytes_for(Self::best_case_bits(&config));
+        let bounds = Self::wire_bounds(&config);
+        let expected = bounds.max_bytes();
+        let lower = bounds.min_bytes();
         let actual = bytes.len();
         if actual < lower || actual > expected {
             return Err(DecodeError::Length { expected, actual });
@@ -195,7 +188,7 @@ pub trait Encodeable {
     ///
     /// # Integrity
     ///
-    /// The length window rejects truncated input, but arithmetic-coded
+    /// The length window rejects some truncated inputs, but arithmetic-coded
     /// streams are not self-delimiting: almost every byte string of a valid
     /// length decodes to *some* value, so a corrupt-but-correctly-sized
     /// stream can decode to `Ok` with a wrong value. Callers that need full

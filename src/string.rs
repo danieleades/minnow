@@ -63,6 +63,10 @@ impl Bounded for String {
         <Vec<u8> as Bounded>::weight(&config.bytes)
     }
 
+    fn wire_bounds(config: &Self::Config) -> crate::WireBounds {
+        <Vec<u8> as Bounded>::wire_bounds(&config.bytes)
+    }
+
     fn worst_case_bits(config: &Self::Config) -> f64 {
         <Vec<u8> as Bounded>::worst_case_bits(&config.bytes)
     }

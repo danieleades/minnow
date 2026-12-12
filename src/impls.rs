@@ -31,6 +31,13 @@ where
         Weight::ONE + T::weight(config)
     }
 
+    fn wire_bounds(config: &Self::Config) -> crate::WireBounds {
+        let model = option_discriminant::<T>(config);
+        model
+            .wire_bounds(0)
+            .either(model.wire_bounds(1).then(T::wire_bounds(config)))
+    }
+
     fn worst_case_bits(config: &Self::Config) -> f64 {
         // Under exact weighting both variants cost `log₂(1 + W(T))`; the max
         // also stays correct if the discriminant is rescaled.
@@ -237,6 +244,10 @@ where
         n * T::best_case_bits(config)
     }
 
+    fn wire_bounds(config: &Self::Config) -> crate::WireBounds {
+        T::wire_bounds(config).repeat(N)
+    }
+
     fn report(config: &Self::Config) -> SizeReport {
         // A compact tree — one element *template* rather than one node per
         // element (`N` can be large, and this report is built on every
@@ -246,6 +257,7 @@ where
         SizeReport {
             name: None,
             bits: Self::worst_case_bits(config),
+            bounds: Self::wire_bounds(config),
             children: vec![element],
         }
     }
