@@ -16,25 +16,11 @@ use crate::{Encodeable, SizeReport, Weight};
 
 /// A type whose encoded size has a finite, statically-known worst case.
 ///
-/// This is the budget guarantee that makes Minnow suitable for
-/// severely-constrained links: every value of a `Bounded` schema encodes to
-/// at most [`worst_case_bits`](Bounded::worst_case_bits) bits (plus the fixed
-/// coder-termination overhead — see [`crate::TERMINATION_BITS`]), and
-/// [`Encodeable::decode_bytes`] uses the same bounds to reject input outside
-/// the schema's provable length window before decoding.
-///
-/// # Implementing
-///
-/// [`weight`](Bounded::weight) is the single required method, and everything
-/// else defaults from it: for a *uniformly weighted* type (every leaf and
-/// every automatically-weighted composite) each value costs exactly
-/// `log₂ weight` bits, so the defaults are exact. Override the other methods
-/// only when the type's coding scheme makes values cost different amounts —
-/// e.g. a manually-weighted enum discriminant, or a uniform (unweighted)
-/// discriminant like the hand-written example in `examples/struct_enum.rs` —
-/// and keep the overrides consistent with what
-/// [`encode_with_config`](Encodeable::encode_with_config) actually emits:
-/// these numbers are the crate's core promise.
+/// The bit methods describe ideal model costs. Only [`Self::wire_bounds`]
+/// accounts for the integer coder. Its default describes one uniform symbol
+/// with denominator [`Self::weight`]. Composite or nonuniform implementations
+/// must override it to match their actual symbol stream and keep
+/// [`Self::report`] consistent. Derived implementations do this automatically.
 ///
 /// A type with no finite worst case simply does not implement this trait —
 /// it remains encodeable, but has no budget, no size report, and no
@@ -49,31 +35,19 @@ pub trait Bounded: Encodeable {
     /// belongs to.
     fn weight(config: &Self::Config) -> Weight;
 
-    /// The worst-case number of bits needed to encode any value of this type
-    /// under `config`.
-    ///
-    /// The default is `log₂` of the [`weight`](Bounded::weight), which is
-    /// exact for uniform leaves and for sums/products whose weight has not
-    /// saturated. Containers override this to accumulate `f64` bit counts
-    /// directly (sum over fields; max over enum variants), which stays
-    /// accurate even when the weight product saturates — see
-    /// [`crate::SizeReport`].
+    /// Guaranteed length window for the actual symbol stream.
+    fn wire_bounds(config: &Self::Config) -> crate::WireBounds {
+        crate::WireBounds::symbol(1, Self::weight(config).get())
+    }
+
+    /// Largest ideal information cost, before interval rounding and
+    /// termination.
     fn worst_case_bits(config: &Self::Config) -> f64 {
         Self::weight(config).log2()
     }
 
-    /// The *best*-case number of bits — the size of the cheapest value of this
-    /// type under `config`.
-    ///
-    /// The dual of [`worst_case_bits`](Bounded::worst_case_bits): a sum over
-    /// fields but a **min** over enum variants. For uniform (automatic)
-    /// weighting every value costs the same, so this equals
-    /// `worst_case_bits`; with manual `#[encode(weight = …)]` overrides the
-    /// cheapest and dearest values differ, and this is the lower one.
-    ///
-    /// It is used to bound the encoded length from below when validating input
-    /// on decode (see [`crate::DecodeError::Length`]); the default matches the
-    /// uniform-leaf case.
+    /// Smallest ideal information cost, before interval rounding and
+    /// termination.
     fn best_case_bits(config: &Self::Config) -> f64 {
         Self::weight(config).log2()
     }
@@ -85,7 +59,7 @@ pub trait Bounded: Encodeable {
     /// [`worst_case_bits`](Bounded::worst_case_bits); containers override it
     /// to expose a per-field / per-variant breakdown.
     fn report(config: &Self::Config) -> SizeReport {
-        SizeReport::leaf(Self::worst_case_bits(config))
+        SizeReport::leaf(Self::worst_case_bits(config), Self::wire_bounds(config))
     }
 
     /// A [`SizeReport`] describing the worst-case encoded size of this type,

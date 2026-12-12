@@ -139,6 +139,12 @@ where
         total
     }
 
+    fn wire_bounds(config: &Self::Config) -> crate::WireBounds {
+        let length = crate::WireBounds::symbol(1, u128::from(config.max_len) + 1);
+        let full = T::wire_bounds(&config.elem).repeat(config.max_len as usize);
+        length.then(crate::WireBounds::default().either(full))
+    }
+
     fn worst_case_bits(config: &Self::Config) -> f64 {
         let length_bits = length_bits(config.max_len);
         f64::from(config.max_len).mul_add(T::worst_case_bits(&config.elem), length_bits)
@@ -155,12 +161,17 @@ where
         // and this report is built on every `decode_bytes` call. The node's
         // bit total is computed arithmetically instead of summed from
         // children, so it stays exact.
-        let length_leaf = SizeReport::leaf(length_bits(config.max_len)).with_name("length");
+        let length_leaf = SizeReport::leaf(
+            length_bits(config.max_len),
+            crate::WireBounds::symbol(1, u128::from(config.max_len) + 1),
+        )
+        .with_name("length");
         let element =
             T::report(&config.elem).with_name(format!("element (worst case × {})", config.max_len));
         SizeReport {
             name: None,
             bits: Self::worst_case_bits(config),
+            bounds: Self::wire_bounds(config),
             children: vec![length_leaf, element],
         }
     }
