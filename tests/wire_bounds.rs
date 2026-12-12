@@ -45,7 +45,8 @@ fn wide_symbols_at_both_ends_and_in_nested_sequences() {
 }
 
 #[test]
-fn a_single_flush_per_message() {
+fn full_range_integers_need_no_extra_byte() {
+    assert_eq!(u32::size_report().total_bytes(), 5);
     assert_eq!(check(&0u32, IntModel::default()), 4);
     assert_eq!(check(&[0u32; 8], IntModel::default()), 32);
     for n in 0..=u8::MAX {
@@ -87,7 +88,7 @@ fn rescaled_discriminants_and_saturated_products() {
 
 #[test]
 fn fractional_bound_saves_a_byte_over_rounding_the_ideal_cost_up() {
-    // log2(100) + 2 > 8, but at most six integer shifts precede flush.
+    // log2(100) + 2 > 8, but at most six integer shifts precede finalisation.
     let model = IntModel::new(0..=99u8).unwrap();
     assert_eq!(u8::report(&model).total_bytes(), 1);
     for n in 0u8..100 {

@@ -66,9 +66,9 @@ fn round_trips_at_length_extremes() {
 fn size_matches_length_prefix_plus_reports() {
     // Each report's worst-case size: `NavigationReport`'s own report total
     // (17.6096*2 + 12.2882 + 2.0 + 1.585, see tests/size_law.rs), plus the
-    // uniform length prefix over 0..=10 (log2(11) bits), plus coder
-    // termination — matching `SeqModel`'s documented
-    // `worst_case_bits = log2(L+1) + L * worst_case_bits(elem)` formula.
+    // uniform length prefix over 0..=10 (log2(11) bits), matching `SeqModel`'s
+    // documented `worst_case_bits = log2(L+1) + L * worst_case_bits(elem)`
+    // formula.
     let report_bits = <NavigationReport as Bounded>::worst_case_bits(&());
     let length_bits = 11_f64.log2();
     let expected_worst = length_bits + 10.0 * report_bits;
@@ -88,13 +88,9 @@ fn size_matches_length_prefix_plus_reports() {
 }
 
 #[test]
-fn beats_dccl_per_report_bit_budget() {
-    // DCCL3's default codec costs 18+18+13+2+2 = 53 bits per report
-    // (see the crate-level docs / Phase 5's DCCL comparison). Minnow's
-    // per-field float quantisation plus weighted `Option` discriminants
-    // already beats that per-report; this is the nested-`Vec` analogue of
-    // that comparison, checked directly against `NavigationReport`'s own
-    // measured worst-case bits.
+fn ideal_report_cost_is_below_dccl_field_total() {
+    // DCCL 3 allocates 18 + 18 + 13 + 2 + 2 bits. Compare ideal costs here.
+    // Both standalone payloads occupy seven bytes.
     let report_bits = <NavigationReport as Bounded>::worst_case_bits(&());
     assert!(
         report_bits < 53.0,

@@ -197,10 +197,8 @@ fn corrupt_and_truncated_sequences_never_panic_or_oom() {
 
 #[test]
 fn truncations_are_rejected() {
-    // Under uniform weighting `Report` has a single exact encoded length, so
-    // the up-front length check rejects every truncation with
-    // `DecodeError::Length` rather than silently decoding a zero-padded, wrong
-    // value.
+    // This sample reaches the schema's minimum byte length. Every shorter
+    // input falls outside the window. Other schemas can admit truncations.
     let report = Report {
         x: 1234.5,
         vehicle_class: Some(VehicleClass::Ship),
