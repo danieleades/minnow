@@ -1,6 +1,6 @@
 use std::io;
 
-use arithmetic_coding::{Decoder, Encoder, decoder, encoder::State, one_shot};
+use arithmetic_coding::{decoder, encoder, one_shot};
 use bitstream_io::{BitRead, BitWrite};
 
 use crate::DecodeError;
@@ -12,7 +12,7 @@ pub struct EncodeVisitor<W>
 where
     W: BitWrite,
 {
-    state: Option<State<u128, W>>,
+    stream: encoder::Stream<u128, W>,
 }
 
 impl<W> EncodeVisitor<W>
@@ -20,9 +20,12 @@ where
     W: BitWrite,
 {
     /// Create a new [`EncodeVisitor`].
+    ///
+    /// # Panics
+    /// Panics if the precision is outside `2..128`.
     pub fn new(precision: u32, writer: W) -> Self {
         Self {
-            state: Some(State::new(precision, writer)),
+            stream: encoder::Stream::new(precision, writer).expect("valid arithmetic precision"),
         }
     }
 
@@ -33,27 +36,20 @@ where
     /// This method can fail if the underlying writer cannot be written to.
     /// This will generally be infallible, as in normal use the writer is a
     /// `Vec<u8>`.
-    ///
-    /// # Panics
-    ///
-    /// Panics if called after the internal state has been consumed, which
-    /// cannot happen through the public API.
     pub fn encode_one<M>(&mut self, model: M, value: &M::Symbol) -> io::Result<()>
     where
         M: one_shot::Model<B = u128>,
     {
-        let state = self.state.take().expect("encoder state is always present");
-        let mut encoder = Encoder::with_state(state, one_shot::Wrapper::new(model));
-        let result = encoder.encode(Some(value));
-        let (_model, state) = encoder.into_inner();
-        self.state = Some(state);
-
-        match result {
+        match self.stream.encode_one(model, value) {
             Ok(()) => Ok(()),
+            Err(arithmetic_coding::Error::Precision(e)) => {
+                Err(io::Error::new(io::ErrorKind::InvalidInput, e))
+            }
             Err(arithmetic_coding::Error::Io(e)) => Err(e),
-            // A `ValueError` here would mean the caller asked to encode a symbol
-            // the model rejects, which is a programming error rather than an I/O
-            // failure. Surface it as invalid data rather than panicking.
+            // A `ValueError` here would mean the caller asked to encode a
+            // symbol the model rejects, which is a programming error rather
+            // than an I/O failure. Surface it as invalid data rather than
+            // panicking.
             Err(arithmetic_coding::Error::ValueError(_)) => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "attempted to encode a symbol that is invalid for its model",
@@ -61,24 +57,12 @@ where
         }
     }
 
-    /// Flush the internal buffer of the [`EncodeVisitor`].
-    ///
-    /// It is necessary to flush the visitor once, after all fields have been
-    /// encoded.
+    /// Finish the message and recover its writer.
     ///
     /// # Errors
-    ///
-    /// This method can fail if the underlying writer cannot be written to.
-    ///
-    /// # Panics
-    ///
-    /// Panics if called after the internal state has been consumed, which
-    /// cannot happen through the public API.
-    pub fn flush(&mut self) -> io::Result<()> {
-        self.state
-            .take()
-            .expect("encoder state is always present")
-            .flush()
+    /// Returns an error if the underlying writer fails.
+    pub fn finish(self) -> io::Result<W> {
+        self.stream.finish()
     }
 }
 
@@ -89,7 +73,7 @@ pub struct DecodeVisitor<R>
 where
     R: BitRead,
 {
-    state: Option<decoder::State<u128, R>>,
+    stream: decoder::Stream<u128, R>,
 }
 
 impl<R> DecodeVisitor<R>
@@ -97,9 +81,12 @@ where
     R: BitRead,
 {
     /// Create a new [`DecodeVisitor`].
+    ///
+    /// # Panics
+    /// Panics if the precision is outside `2..128`.
     pub fn new(precision: u32, reader: R) -> Self {
         Self {
-            state: Some(decoder::State::new(precision, reader)),
+            stream: decoder::Stream::new(precision, reader).expect("valid arithmetic precision"),
         }
     }
 
@@ -107,31 +94,23 @@ where
     ///
     /// # Errors
     ///
-    /// Returns [`DecodeError::Io`] if the underlying reader fails, or
-    /// [`DecodeError::InvalidSymbol`] if the decoder yields no symbol.
+    /// Returns [`DecodeError::Io`] if the underlying reader fails.
     ///
     /// Note that a truncated stream does *not* reliably produce an error: the
     /// decoder treats missing bits as zeros (legitimate streams end in
     /// implicit zero padding), so truncated input may decode to a wrong value.
     /// Integrity requires outer framing; see
     /// [`Encodeable::decode_bytes`](crate::Encodeable::decode_bytes).
-    ///
-    /// # Panics
-    ///
-    /// Panics if called after the internal state has been consumed, which
-    /// cannot happen through the public API.
     pub fn decode_one<M>(&mut self, model: M) -> Result<M::Symbol, DecodeError>
     where
         M: one_shot::Model<B = u128>,
     {
-        let state = self.state.take().expect("decoder state is always present");
-        let mut decoder = Decoder::with_state(state, one_shot::Wrapper::new(model));
-        let result = decoder.decode();
-        let (_model, state) = decoder.into_inner();
-        self.state = Some(state);
-
-        // A one-shot wrapper always yields exactly one symbol; `None` here means
-        // the stream was exhausted before that symbol could be produced.
-        result?.ok_or(DecodeError::InvalidSymbol { symbol: 0 })
+        self.stream.decode_one(model).map_err(|error| match error {
+            arithmetic_coding::Error::Io(e) => DecodeError::Io(e),
+            arithmetic_coding::Error::Precision(e) => {
+                DecodeError::Io(io::Error::new(io::ErrorKind::InvalidInput, e))
+            }
+            arithmetic_coding::Error::ValueError(never) => match never {},
+        })
     }
 }

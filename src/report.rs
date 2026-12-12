@@ -3,7 +3,7 @@ use std::fmt;
 
 use crate::WireBounds;
 
-/// Extra bits written by arithmetic-coding 0.5.0 after accounting for all
+/// Maximum extra bits written by arithmetic-coding after accounting for all
 /// normalisations, including pending bits. Paid once per message.
 pub const TERMINATION_BITS: f64 = 2.0;
 

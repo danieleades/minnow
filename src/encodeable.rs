@@ -84,7 +84,7 @@ pub trait Encodeable {
         let mut encoder = EncodeVisitor::new(PRECISION, &mut bit_writer);
 
         self.encode_with_config(&mut encoder, config)?;
-        encoder.flush()?;
+        encoder.finish()?;
         bit_writer.byte_align()?;
         bit_writer.flush()?;
 

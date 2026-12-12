@@ -341,7 +341,7 @@ mod tests {
         let mut encoder = EncodeVisitor::new(PRECISION, &mut bit_writer);
 
         input.encode(&mut encoder).unwrap();
-        encoder.flush().unwrap();
+        encoder.finish().unwrap();
         bit_writer.byte_align().unwrap();
         bit_writer.flush().unwrap();
 
@@ -376,7 +376,7 @@ mod tests {
         input
             .encode_with_config(&mut encoder, config.clone())
             .unwrap();
-        encoder.flush().unwrap();
+        encoder.finish().unwrap();
         bit_writer.byte_align().unwrap();
         bit_writer.flush().unwrap();
 
@@ -396,9 +396,7 @@ mod tests {
     fn unit_type_costs_zero_bits() {
         assert_eq!(<() as Bounded>::weight(&()), crate::Weight::ONE);
         assert_eq!(<() as Bounded>::worst_case_bits(&()), 0.0);
-        // Zero payload bits still incurs coder-termination overhead, rounded
-        // up to a whole byte.
-        assert_eq!(().encode_bytes().unwrap().len(), 1);
+        assert_eq!(().encode_bytes().unwrap().len(), 0);
         assert_eq!(<() as Bounded>::size_report().total_bytes(), 1);
     }
 }
