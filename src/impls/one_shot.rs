@@ -13,10 +13,10 @@ pub struct OneShot<const N: u32>;
 
 impl<const N: u32> one_shot::Model for OneShot<N> {
     type B = u128;
+    type Error = Infallible;
     type Symbol = u32;
-    type ValueError = Infallible;
 
-    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::ValueError> {
+    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::Error> {
         debug_assert!(
             *symbol < N,
             "symbol {symbol} is out of range for a OneShot model over {N} symbols",

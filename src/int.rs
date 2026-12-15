@@ -163,10 +163,10 @@ where
     T: PrimInt + std::fmt::Debug,
 {
     type B = u128;
+    type Error = Infallible;
     type Symbol = T;
-    type ValueError = Infallible;
 
-    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::ValueError> {
+    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::Error> {
         let offset = self.offset(*symbol);
         #[allow(clippy::range_plus_one)]
         Ok(offset..offset + 1)

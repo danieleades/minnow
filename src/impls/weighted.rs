@@ -201,10 +201,10 @@ fn rescale(weights: &[u128], target: u128) -> Vec<u128> {
 
 impl one_shot::Model for WeightedModel {
     type B = u128;
+    type Error = Infallible;
     type Symbol = u32;
-    type ValueError = Infallible;
 
-    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::ValueError> {
+    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::Error> {
         let index = *symbol as usize;
         debug_assert!(
             index < self.len(),

@@ -58,10 +58,10 @@ struct LengthModel {
 
 impl one_shot::Model for LengthModel {
     type B = u128;
+    type Error = Infallible;
     type Symbol = u32;
-    type ValueError = Infallible;
 
-    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::ValueError> {
+    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::Error> {
         let value = u128::from(*symbol);
         #[allow(clippy::range_plus_one)]
         Ok(value..value + 1)

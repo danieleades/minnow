@@ -25,7 +25,7 @@ where
     /// Panics if the precision is outside `2..128`.
     pub fn new(precision: u32, writer: W) -> Self {
         Self {
-            stream: encoder::Stream::new(precision, writer).expect("valid arithmetic precision"),
+            stream: encoder::Stream::new(writer, precision).expect("valid arithmetic precision"),
         }
     }
 
@@ -42,15 +42,15 @@ where
     {
         match self.stream.encode_one(model, value) {
             Ok(()) => Ok(()),
-            Err(arithmetic_coding::Error::Precision(e)) => {
+            Err(arithmetic_coding::Error::Config(e)) => {
                 Err(io::Error::new(io::ErrorKind::InvalidInput, e))
             }
             Err(arithmetic_coding::Error::Io(e)) => Err(e),
-            // A `ValueError` here would mean the caller asked to encode a
+            // A model error here would mean the caller asked to encode a
             // symbol the model rejects, which is a programming error rather
             // than an I/O failure. Surface it as invalid data rather than
             // panicking.
-            Err(arithmetic_coding::Error::ValueError(_)) => Err(io::Error::new(
+            Err(arithmetic_coding::Error::Model(_)) => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "attempted to encode a symbol that is invalid for its model",
             )),
@@ -86,7 +86,7 @@ where
     /// Panics if the precision is outside `2..128`.
     pub fn new(precision: u32, reader: R) -> Self {
         Self {
-            stream: decoder::Stream::new(precision, reader).expect("valid arithmetic precision"),
+            stream: decoder::Stream::new(reader, precision).expect("valid arithmetic precision"),
         }
     }
 
@@ -107,10 +107,10 @@ where
     {
         self.stream.decode_one(model).map_err(|error| match error {
             arithmetic_coding::Error::Io(e) => DecodeError::Io(e),
-            arithmetic_coding::Error::Precision(e) => {
+            arithmetic_coding::Error::Config(e) => {
                 DecodeError::Io(io::Error::new(io::ErrorKind::InvalidInput, e))
             }
-            arithmetic_coding::Error::ValueError(never) => match never {},
+            arithmetic_coding::Error::Model(never) => match never {},
         })
     }
 }
