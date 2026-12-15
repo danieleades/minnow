@@ -1,10 +1,15 @@
 # Minnow
 
-Minnow is a library for serialising objects into extremely compact binary representations using [arithmetic coding](https://en.wikipedia.org/wiki/Arithmetic_coding).
+Minnow serialises Rust values into compact binary messages. It was designed
+for underwater acoustic links, where a message has to fit a small, fixed
+budget. Derive `Encodeable` to describe the values each field can take.
+For bounded schemas, `size_report().total_bytes()` tells you how much space
+to reserve before you encode anything.
 
-Minnow is a derive macro and convenience layer over the [Arithmetic-Coding](https://github.com/danieleades/arithmetic-coding) library.
-
-Minnow was originally conceived as a library for creating compact messages for underwater acoustic communications. It is heavily inspired by [Dynamic Compact Control Language (DCCL)](https://libdccl.org/3.0/). Minnow shares fractional bits across fields. Whether this saves a byte depends on the schema, finalisation and framing.
+Minnow uses [arithmetic coding](https://github.com/danieleades/arithmetic-coding)
+to share fractional bits across fields. In the [navigation example](#comparing-payload-sizes-with-dccl),
+one report takes seven bytes with either codec. A fleet of 16 fits in
+103 bytes with Minnow, compared with 107 using the DCCL 3 default field rules.
 
 ## Licensing
 
@@ -43,12 +48,13 @@ let input = NavigationReport {
 };
 
 let compressed = input.encode_bytes().unwrap();
+assert_eq!(compressed.len(), 7);
 let output = NavigationReport::decode_bytes(&compressed).unwrap();
 
 assert_eq!(input, output);
 ```
 
-Minnow builds on **stable** Rust — no nightly toolchain or unstable features required. Decoding returns a `Result` and checks the schema’s length window. Some corrupt or truncated messages still decode successfully. See [Integrity](#integrity).
+Minnow requires **Rust 1.100 or newer**. Decoding returns a `Result` and checks the schema’s length window. Some corrupt or truncated messages still decode successfully. See [Integrity](#integrity).
 
 `NavigationReport` above encodes to **7 bytes** — see [How Minnow compresses](#how-minnow-compresses) for exactly why.
 
@@ -110,20 +116,38 @@ See `examples/weighted_enum.rs` for this worked example as runnable code
 (it asserts the 2.0-bit figure), and `tests/size_law.rs` for the same
 assertion as a regression test.
 
-Applied to the quick-start example: `NavigationReport`'s two position floats
-(200,001 distinguishable values each, `min = -10,000.0, max = 10,000.0,
-precision = 1`) cost `log₂(200,001) ≈ 17.61` bits each; its depth float
-(5,001 values, `min = -5,000.0, max = 0.0, precision = 0`) costs `log₂(5,001)
-≈ 12.29` bits; the weighted `Option<VehicleClass>` costs exactly `2.00` bits;
-the weighted `Option<bool>` costs exactly `log₂(3) ≈ 1.58` bits. Summed:
-**51.09 bits**, which — with the 2-bit termination overhead folded in and
-rounded up to a whole byte — is **7 bytes**. DCCL3's default codec, which
-whole-bit-packs each field (`ceil(log₂ N)` bits, discarding the fractional
-remainder), costs `18 + 18 + 13 + 2 + 2 = 53` bits for the identical schema.
-Minnow's fractional accounting recovers essentially all of that 1.91-bit
-slack. `examples/dccl_comparison.rs` extends this to a repeated,
-bounded `Vec<NavigationReport>` and measures actual encoded bytes against
-DCCL's formula across several lengths.
+### Comparing payload sizes with DCCL
+
+The quick-start report has an ideal cost of **51.09 bits**. The
+[DCCL 3 default codecs](https://libdccl.org/3.0/codecs.html) allocate whole
+bits per field. The two coordinates use 18 bits each, depth uses 13 and
+each optional field uses two bits. That adds up to **53 bits**.
+Both reports fit in seven bytes. Fractional savings become more useful
+when several reports share a message.
+
+The example below encodes a fleet of up to 16 reports. Both payloads
+include the count. DCCL uses [five bits for the 17 possible lengths](https://github.com/GobySoft/dccl/blob/3.0.17/src/field_codec.h#L457-L458).
+Minnow encodes the length in the same arithmetic stream as the reports.
+The comparison excludes message identifiers and transport framing on
+both sides. A one-byte message ID adds one byte to each size.
+
+| Reports in fleet | DCCL 3 formula (bytes) | Minnow sample (bytes) | Minnow upper bound at this count (bytes) |
+| ---: | ---: | ---: | ---: |
+| 1 | 8 | 7 | 8 |
+| 5 | 34 | 33 | 33 |
+| 10 | 67 | 65 | 65 |
+| 16 | 107 | 103 | 103 |
+
+For ten reports, DCCL needs `5 + 10 × 53 = 535` payload bits, rounded up
+to 67 bytes. Minnow needs at most 65 bytes. For a fleet containing one
+report, the sample uses seven bytes, but the bound allows eight. A
+standalone report has no count field.
+
+Run `cargo run --example dccl_comparison` to reproduce the table. The
+example measures one deterministic Minnow message per row and calculates
+the bounds separately. The DCCL column follows the default field rules
+with all fields in the body. These figures compare payload sizes only. They use a formula for DCCL 3
+and make no claim about custom codecs or encoding speed.
 
 ### Manual weights: optimising for a known prior
 
@@ -176,20 +200,14 @@ worst_case_bits(Vec<T>) = log2(L + 1) + L * worst_case_bits(T)
 best_case_bits(Vec<T>)  = log2(L + 1)                            (the empty sequence)
 ```
 
-The trade-off, quantified precisely: relative to the minimax-optimal
-`log₂ W(Vec<T>)` bound, the uniform length prefix costs `log₂(L + 1) −
-log₂(A / (A − 1))` extra worst-case bits (where `A = W(T)`) — for
-`A = 200,001` (one of `NavigationReport`'s float fields) and `L = 10` that's
-about `3.459 − 0.000007 ≈ 3.459` bits of redundancy. In exchange, a
-short sequence of length `k` costs `log₂(L + 1) + k · log₂ A` — not
-`log₂ W(Vec<T>)` regardless of `k` — which is the property that actually
-matters for variable-length data. A cardinality-weighted length model is a
-possible opt-in follow-up; it is not implemented today.
+For example, a sequence of up to ten uniformly modelled elements pays
+`log₂(11) ≈ 3.46` ideal bits for its length. An empty sequence pays only
+that cost. A full sequence pays that cost plus ten elements.
 
 `String` is modelled as exactly this sequence scheme over raw UTF-8 bytes
 (`SeqModel<IntModel<u8>>` under the hood, `max_length` in **bytes**, each
 byte uniform over all 256 values); an alphabet-restricted model (e.g.
-printable ASCII, à la DCCL) would shrink the per-byte cost below 8 bits but
+printable ASCII) would shrink the per-byte cost below 8 bits but
 is not implemented here.
 
 ## Size reports
@@ -213,13 +231,22 @@ total: 51.09 bits (7 bytes)
 Use `total_bytes()` for a guaranteed upper bound on the actual byte length.
 `Bounded::wire_bounds` supplies the same window to the decoder.
 
-Each symbol narrows an integer interval. The rounding error can accumulate,
+Each symbol narrows an integer interval. Rounding errors can accumulate,
 especially near the denominator limit. Minnow bounds the interval change
 using fixed-point arithmetic and independently bounds whole-bit shifts.
-It takes the tighter upper bound at the message boundary, adds two termination
-bits once, then rounds up to bytes. The bound can be conservative.
-For example, a standalone full-range `u32` uses 32 data bits and two
-termination bits, so the byte API writes five bytes.
+It takes the tighter upper bound at the message boundary, reserves up to
+two final bits for the entire message, then rounds up to bytes.
+
+The actual ending uses zero, one or two bits, depending on the final
+interval. A full-range `u32` leaves the coder with a full interval after
+32 bits, so the encoder can stop there. **It writes four bytes.** The
+general bound still reserves five. Unit `()` can encode to an empty
+buffer. Byte alignment alone does not tell the coder whether it can stop.
+
+**Compatibility.** Earlier versions always added two final bits. Readers
+that enforce the old minimum length may reject shorter messages. When
+using `EncodeVisitor` directly, call `finish(self)` to recover the writer,
+then align it if your format requires whole bytes.
 
 Hand-written `Bounded` implementations default to one uniform symbol.
 For other models, implement `wire_bounds` using the actual symbol widths,
@@ -340,8 +367,7 @@ Two mitigations are built in, but neither is a full checksum:
 Applications that need genuine end-to-end integrity — detecting bit flips,
 partial corruption, or tampering — should wrap Minnow's output in their own
 outer framing (e.g. a CRC or cryptographic checksum over `encode_bytes()`'s
-output), the same way DCCL relies on its own transport framing rather than
-building integrity checks into the codec itself.
+output).
 
 [`SizeReport`]: https://docs.rs/minnow/latest/minnow/struct.SizeReport.html
 [`DecodeError::Length`]: https://docs.rs/minnow/latest/minnow/enum.DecodeError.html#variant.Length

@@ -1,14 +1,16 @@
-//! Bounds for the integer interval coder in arithmetic-coding 0.5.0.
+//! Bounds for the integer interval coder in arithmetic-coding.
 //!
 //! Write Q = 2^(precision-2). After normalisation the interval crosses the
 //! midpoint and is not contained in the middle half, so Q < R <= 4Q.
 //! Each normalisation doubles its width and accounts for one bit (possibly
-//! pending). Flush pays off pending bits and adds two. Thus for narrowed
-//! widths r and incoming widths R, the final bit count is
+//! pending). Finishing adds t bits (0 to 2) beyond pending bits. Thus for
+//! narrowed widths r and incoming widths R, the final bit count is
 //!
-//! `2 + sum(log2(R/r)) + log2(R_final / (4Q))`.
+//! `t + sum(log2(R/r)) + log2(R_final / (4Q))`.
 //!
-//! The last term lies in (-2, 0]. Track both ends of the sum in fixed point.
+//! The last term lies in (-2, 0]. The final prefix fits inside the interval,
+//! so its width 2^-t is at most R_final / (4Q). Thus the sum alone is a lower
+//! bound. Track both ends of the sum in fixed point.
 //! Independently, k = ceil(log2(d/w)) gives r >= floor(R / 2^k), so
 //! floor(log2 r) >= floor(log2 R) - k. Summing this potential over the
 //! entire stream bounds normalisations by sum(k). Take the tighter upper
@@ -88,13 +90,7 @@ impl WireBounds {
     /// Lower bound on byte count, including termination and padding.
     #[must_use]
     pub fn min_bytes(self) -> usize {
-        // Upstream tracks deferred bits in a u32. Beyond that range
-        // its counter could wrap in release mode, invalidating the lower
-        // bound. Such streams also need upstream support to round-trip.
-        if self.whole >= u128::from(u32::MAX) {
-            return 1;
-        }
-        bytes(self.lower / UNIT + 1)
+        bytes(self.lower.div_ceil(UNIT))
     }
 
     /// Guaranteed upper bound, including termination and padding.

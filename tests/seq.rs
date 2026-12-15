@@ -67,26 +67,11 @@ fn derive_seq_sugar_round_trips() {
     }
 }
 
-// --- Size law: the tight per-length formula ---------------------------------
-//
-// For a variable-length sequence the size law is per-*value*, not a single
-// figure: a sequence of length `l` costs `log2(max_len + 1) + l * elem_bits`
-// payload bits, plus `TERMINATION_BITS` (2.0) of coder overhead, rounded up
-// to whole bytes.
-
 #[test]
 fn per_length_size_law_matches_formula() {
-    // For a *uniform* leaf, every value costs the same ideal (`f64`) number
-    // of bits, but the real arithmetic coder's actual output is an integer
-    // number of bits whose relationship to that ideal figure includes
-    // renormalisation/flush rounding (`TERMINATION_BITS` is an *upper* bound
-    // on termination cost, "at most two bits" — see `crate::TERMINATION_BITS`
-    // docs, not always exactly two). So the achieved byte length is pinned to
-    // within one byte of `ceil((length_bits + l * elem_bits +
-    // TERMINATION_BITS) / 8)` — the same one-byte tolerance
-    // `tests/size_law.rs` uses for fixed-size schemas — rather than always
-    // equal to it; and it must never exceed that figure, which is a genuine
-    // upper bound (`SizeReport::total_bytes`'s contract).
+    // For this small alphabet, compare each sample with the ideal cost
+    // plus the maximum ending. General guarantees come from WireBounds.
+
     let elem = FloatModel::new(0.0..=10.0, 1).unwrap();
     let elem_bits = <f64 as Bounded>::worst_case_bits(&elem);
     let max_len = 5_u32;

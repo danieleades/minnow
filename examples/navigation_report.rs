@@ -30,14 +30,14 @@ fn main() {
 
     println!("input: {input:?}");
 
-    // The worst-case size report (issue #6): a per-field breakdown of the
-    // fractional bit cost, plus the byte figure including coder termination.
-    // Weighting the optional discriminants brings this to 51.09 bits (7 bytes),
-    // one bit better than uniform discriminants would give, and beating DCCL's
-    // 53 bits. See <https://libdccl.org/3.0/>.
+    // The model costs 51.09 ideal bits. The bound and this sample are both
+    // seven bytes. DCCL 3 uses 53 payload bits, which also fit in seven bytes.
+    // The dccl_comparison example shows how the savings accumulate in a fleet.
+
     println!("\nsize report:\n{}", NavigationReport::size_report());
 
     let compressed = input.encode_bytes().unwrap();
+    assert_eq!(compressed.len(), 7);
 
     println!("bytes: {:x?}, length: {}", compressed, compressed.len());
 

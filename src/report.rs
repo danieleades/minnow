@@ -3,8 +3,9 @@ use std::fmt;
 
 use crate::WireBounds;
 
-/// Extra bits written by arithmetic-coding 0.5.0 after accounting for all
-/// normalisations, including pending bits. Paid once per message.
+/// Maximum extra bits written by arithmetic-coding after accounting for all
+/// normalisations, including pending bits. The coder uses zero to two extra
+/// bits per message, depending on the final interval.
 pub const TERMINATION_BITS: f64 = 2.0;
 
 /// A tree describing ideal costs and worst-case wire bounds.
@@ -178,12 +179,12 @@ mod tests {
     #[test]
     #[allow(clippy::float_cmp)]
     fn bytes_round_up_with_termination() {
-        // 6 payload bits + 2 termination = 8 bits = 1 byte.
+        // The bound allows up to 6 + 2 bits, which fit in one byte.
         assert_eq!(
             SizeReport::leaf(6.0, WireBounds::symbol(1, 64)).total_bytes(),
             1
         );
-        // 7 payload bits + 2 termination = 9 bits = 2 bytes.
+        // The bound allows up to 7 + 2 bits, so reserve two bytes.
         assert_eq!(
             SizeReport::leaf(7.0, WireBounds::symbol(1, 128)).total_bytes(),
             2

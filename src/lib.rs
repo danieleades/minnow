@@ -94,8 +94,7 @@ pub const PRECISION: u32 = 64;
 /// PRECISION >= frequency_bits + 2
 /// ```
 ///
-/// `Encoder::with_state` in `arithmetic-coding` 0.5.0 checks this in debug
-/// builds. Minnow enforces it in model construction in every build. At
+/// Both the arithmetic coder and Minnow enforce this in every build. At
 /// `PRECISION = 64` that admits `frequency_bits <= 62`, i.e.
 ///
 /// ```text
@@ -114,7 +113,7 @@ pub const MAX_DENOMINATOR: u128 = (1 << (PRECISION - 2)) - 1;
 mod precision_tests {
     use super::{MAX_DENOMINATOR, PRECISION};
 
-    /// `frequency_bits` exactly as `arithmetic-coding` 0.5.0 computes it.
+    /// `frequency_bits` exactly as `arithmetic-coding` computes it.
     fn frequency_bits(denominator: u128) -> u32 {
         denominator.ilog2() + 1
     }

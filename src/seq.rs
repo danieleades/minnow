@@ -6,7 +6,7 @@
 //! A sequence of at most `max_len` elements is encoded as:
 //!
 //! 1. a **uniform** length symbol over `0..=max_len` (`max_len + 1` equally
-//!    likely values), costing exactly `log₂(max_len + 1)` bits;
+//!    likely values), with an ideal cost of `log₂(max_len + 1)` bits;
 //! 2. that many elements, each encoded with the shared `elem` config.
 //!
 //! # The math
@@ -26,26 +26,15 @@
 //! best_case_bits  = log₂(L + 1)                            (the empty vector)
 //! ```
 //!
-//! # Deliberate design decision: uniform, not cardinality-weighted, length
+//! # Why use a uniform length prefix?
 //!
-//! A *cardinality*-weighted length prefix (interval width `W(T)^k` for length
-//! `k`, à la [`crate::WeightedModel`]) would make every value of `Vec<T>` cost
-//! exactly `log₂ W(Vec<T>)` bits — matching the minimax-optimal scheme used
-//! for enums (see the crate documentation). But it would also make the
-//! **empty** vector cost almost as much as the **longest** one, since nearly
-//! all of `W(Vec<T>)`'s cardinality lives in the `k = L` term. That defeats
-//! the purpose of a variable-length field: short values should be cheap. The
-//! uniform length prefix trades a worst-case redundancy of
-//! `log₂(L + 1) − log₂(A / (A − 1))` bits (where `A = W(T)`) for exactly that
-//! property — a short vector costs `log₂(L + 1) + k · log₂ A`, not
-//! `log₂ W(Vec<T>)` regardless of `k`. A cardinality-weighted opt-in can be
-//! added later; it is not implemented here.
+//! If each element has `A` equally likely values, a length-`k` sequence
+//! costs `log₂(L + 1) + k · log₂ A` ideal bits. Short sequences stay cheap.
+//! Weighting each length by its number of possible sequences would instead
+//! equalise the ideal cost across all sequences, including the empty one.
 //!
-//! Because the length prefix is uniform, `Vec<T>`'s `best_case_bits` and
-//! `worst_case_bits` genuinely differ (unlike every uniformly-weighted
-//! fixed-size type), so the pre-decode length window (see
-//! [`crate::DecodeError::Length`]) is wide rather than pinned to an exact
-//! value — it still never rejects a genuinely valid encoding.
+//! Use [`crate::Bounded::wire_bounds`] to budget actual bytes. The length
+//! prefix and the elements share one arithmetic stream and one ending.
 
 use std::{convert::Infallible, ops::Range};
 
@@ -69,10 +58,10 @@ struct LengthModel {
 
 impl one_shot::Model for LengthModel {
     type B = u128;
+    type Error = Infallible;
     type Symbol = u32;
-    type ValueError = Infallible;
 
-    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::ValueError> {
+    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::Error> {
         let value = u128::from(*symbol);
         #[allow(clippy::range_plus_one)]
         Ok(value..value + 1)
