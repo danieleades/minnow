@@ -41,8 +41,8 @@ fn repeated_heavy_variant_encodes_smaller() {
         "biasing toward Common should shrink an all-Common array ({common_len} vs {rare_len})",
     );
 
-    // Both still round-trip, even though their lengths differ wildly: the decode
-    // length check must not reject the (very short) all-Common encoding.
+    // Both still round-trip, even though their lengths differ wildly: the
+    // decode length check must not reject the (very short) all-Common encoding.
     let commons_bytes = commons.encode_bytes().unwrap();
     let rares_bytes = rares.encode_bytes().unwrap();
     assert_eq!(

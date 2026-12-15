@@ -1,42 +1,18 @@
-//! Compares Minnow's actual encoded size for a bounded `Vec<NavigationReport>`
-//! against DCCL3's documented worst-case size for the same schema.
+//! Compare payload bytes for fleets of up to 16 navigation reports.
 //!
-//! The `NavigationReport`/`VehicleClass` shape mirrors `tests/nested_vec.rs`
-//! (a fleet of reports bounded to `max_len = 16`).
+//! All sizes exclude message IDs and transport framing.
 //!
-//! # The DCCL side: formula, not measurement
+//! The DCCL 3 column uses the [default codecs](https://libdccl.org/3.0/codecs.html).
+//! The two coordinates need 18 bits each for 200,001 values. Depth needs
+//! 13 bits for 5,001 values. Optional vehicle class and battery status need
+//! two bits each for four and three states respectively. With all fields in
+//! the body, that makes 53 bits per report plus five bits for a count of
+//! 0 through 16. Round up once at the end of the payload.
 //!
-//! The DCCL figures below are **computed from DCCL3's documented default
-//! codec rules**, not measured against a real `libdccl` build linked into
-//! this repository — there is no DCCL installation here to compare against.
-//! Per the default-codec docs (<https://libdccl.org/3.0/>), each field is
-//! packed into a *whole* number of bits, `ceil(log2(N))` for a field with `N`
-//! distinguishable values:
-//!
-//! * `x`, `y`: `ceil(log2(200_001)) = 18` bits each (range ±10,000 at 0.1
-//!   precision),
-//! * `z`: `ceil(log2(5_001)) = 13` bits (range \[-5,000, 0\] at 1.0 precision),
-//! * `vehicle_class` (`Option<VehicleClass>`, 4 values including `None`):
-//!   `ceil(log2(4)) = 2` bits,
-//! * `battery_ok` (`Option<bool>`, 3 values including `None`): `ceil(log2(3)) =
-//!   2` bits,
-//!
-//! for a fixed **53 bits/report** (`18+18+13+2+2`). A repeated field also
-//! costs a `ceil(log2(max_repeat + 1))`-bit count prefix, and DCCL messages
-//! carry a 1-byte message ID. The whole message is then byte-padded once
-//! (not once per field, not once per repeated element) — this is the
-//! "byte-packed" scheme that makes DCCL simple to implement but leaves
-//! sub-bit redundancy on the table, which is exactly what Minnow's
-//! fractional arithmetic coding recovers.
-//!
-//! # The Minnow side: measured, not estimated
-//!
-//! Minnow's byte counts below are the **actual `encode_bytes().len()`** of a
-//! real `Fleet` value for each `n` — not a formula. (Under Minnow's uniform
-//! weighting every value of a fixed schema encodes to the same length; see
-//! `tests/size_law.rs`.)
+//! Minnow measures one deterministic fleet at each length. The bound covers
+//! every fleet of that length, including interval rounding and finalisation.
 
-use minnow::Encodeable;
+use minnow::{Bounded, Encodeable, WireBounds};
 
 #[derive(Debug, Encodeable, PartialEq, Clone, Copy)]
 pub enum VehicleClass {
@@ -65,27 +41,20 @@ pub struct Fleet {
 }
 
 const MAX_REPEAT: u32 = 16;
-
-/// DCCL3's documented worst-case bits per report: `18 + 18 + 13 + 2 + 2`
-/// (whole-bit `ceil(log2(N))` packing per field — see the module docs).
 const DCCL_BITS_PER_REPORT: u32 = 18 + 18 + 13 + 2 + 2;
 
-/// DCCL3's documented worst-case size, in bytes, for a message containing
-/// `n` repeated `NavigationReport`s: a 1-byte message ID, plus a
-/// `ceil(log2(max_repeat + 1))`-bit repetition count, plus `n` reports at
-/// [`DCCL_BITS_PER_REPORT`] bits each — all packed into whole bits and
-/// byte-padded exactly once at the end.
-fn dccl_bytes(n: u32) -> u32 {
-    let message_id_bits = 8;
-    let count_bits = (MAX_REPEAT + 1).ilog2() + 1; // ceil(log2(max_repeat + 1))
-    let total_bits = message_id_bits + count_bits + n * DCCL_BITS_PER_REPORT;
-    total_bits.div_ceil(8)
+pub fn dccl_payload_bytes(n: u32) -> u32 {
+    let count_bits = MAX_REPEAT.ilog2() + 1;
+    (count_bits + n * DCCL_BITS_PER_REPORT).div_ceil(8)
 }
 
-/// A small deterministic generator for sample reports, so the table doesn't
-/// depend on Minnow's compression happening to favour one particular value.
+pub fn minnow_bounds(n: u32) -> WireBounds {
+    // The length symbol still has 17 possibilities even when we know n.
+    let count = WireBounds::symbol(1, u128::from(MAX_REPEAT) + 1);
+    count.then(NavigationReport::size_report().bounds.repeat(n as usize))
+}
+
 fn sample_report(seed: u32) -> NavigationReport {
-    #[allow(clippy::cast_precision_loss)]
     let seed_f = f64::from(seed);
     NavigationReport {
         x: (seed_f * 137.0) % 10_000.0 - 5_000.0,
@@ -101,24 +70,19 @@ fn sample_report(seed: u32) -> NavigationReport {
     }
 }
 
+pub fn sample_fleet(n: u32) -> Fleet {
+    Fleet {
+        reports: (0..n).map(sample_report).collect(),
+    }
+}
+
 fn main() {
-    println!(
-        "{:>3}  {:>11}  {:>13}",
-        "n", "dccl (bytes)", "minnow (bytes)"
-    );
-    for n in [1_u32, 5, 10, 16] {
-        let fleet = Fleet {
-            reports: (0..n).map(sample_report).collect(),
-        };
-        let minnow_bytes = fleet.encode_bytes().unwrap().len();
-        let dccl = dccl_bytes(n);
-
-        println!("{n:>3}  {dccl:>11}  {minnow_bytes:>13}");
-
-        assert!(
-            (minnow_bytes as u32) <= dccl,
-            "minnow ({minnow_bytes} bytes) should never exceed DCCL's worst case ({dccl} bytes) \
-             at n={n}"
-        );
+    println!("Payload bytes, excluding message IDs");
+    println!("Reports   DCCL 3 formula   Minnow sample   Minnow upper bound");
+    for n in [1, 5, 10, MAX_REPEAT] {
+        let bytes = sample_fleet(n).encode_bytes().unwrap();
+        let dccl = dccl_payload_bytes(n);
+        let bound = minnow_bounds(n).max_bytes();
+        println!("{n:>7}   {dccl:>14}   {:>13}   {bound:>18}", bytes.len());
     }
 }

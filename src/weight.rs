@@ -19,17 +19,10 @@
 //! * `×` distributes over `+`;
 //! * [`Weight::ZERO`] annihilates under `×` (`0 × w = 0`).
 //!
-//! The size report ([`crate::SizeReport`]) is the image of this semiring under
-//! the homomorphism `w ↦ log₂ w`, which turns products into sums of bit counts.
-//!
-//! # Why this matters (minimax optimality)
-//!
-//! Encoding an enum discriminant with interval widths proportional to each
-//! variant's payload weight makes *every* value of a type cost exactly
-//! `log₂ W(T)` bits (plus at most two bits of coder-termination overhead). That
-//! is the information-theoretic minimum worst-case length for a code over
-//! `W(T)` values: no code can beat `log₂ W(T)` in the worst case, and uniform
-//! leaves plus weighted discriminants achieve it with equality.
+//! For uniform payloads with exact cardinalities, proportional discriminant
+//! widths equalise ideal information costs. Actual wire lengths also depend
+//! on rescaling, integer rounding and stream termination. See
+//! [`crate::WireBounds`].
 //!
 //! # Saturation
 //!
@@ -38,7 +31,7 @@
 //! *sticky*: once a computation reaches [`Weight::SATURATED`] every subsequent
 //! `+`/`×` stays saturated, and [`Weight::is_saturated`] lets callers detect
 //! it. A saturated weight is a *lower bound* on the true cardinality, so
-//! callers that need an exact figure (the size report) should accumulate in
+//! callers estimating ideal bit costs should accumulate in
 //! `f64` log₂-space instead of reading [`Weight::log2`] off a
 //! possibly-saturated product.
 
@@ -140,9 +133,9 @@ impl Weight {
     /// possible.
     #[must_use]
     pub fn log2(self) -> f64 {
-        // A `u128 -> f64` cast loses precision beyond 53 bits, but a size report
-        // is accurate to a fraction of a bit regardless, which is far finer than
-        // any use of the figure requires.
+        // A `u128 -> f64` cast loses precision beyond 53 bits, but a size
+        // report is accurate to a fraction of a bit regardless, which is far
+        // finer than any use of the figure requires.
         #[allow(clippy::cast_precision_loss)]
         let value = self.0 as f64;
         value.log2()

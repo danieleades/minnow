@@ -167,10 +167,10 @@ where
     F: Float + std::fmt::Debug,
 {
     type B = u128;
+    type Error = Infallible;
     type Symbol = F;
-    type ValueError = Infallible;
 
-    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::ValueError> {
+    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::Error> {
         #[allow(clippy::range_plus_one)]
         Ok(self.scale(*symbol)..self.scale(*symbol) + 1)
     }

@@ -118,6 +118,7 @@ fn product_fields(style: &StructStyle, minnow: &TokenStream) -> (Shape, Vec<Fiel
 struct ProductMetrics {
     /// A `minnow::Weight` expression: the product rule (`∏ W(fieldᵢ)`).
     weight: TokenStream,
+    wire: TokenStream,
     /// An `f64` expression: the sum of per-field worst-case bits.
     worst_case_bits: TokenStream,
     /// An `f64` expression: the sum of per-field best-case bits.
@@ -134,6 +135,11 @@ fn product_metrics(fields: &[FieldSpec], minnow: &TokenStream) -> ProductMetrics
         quote_spanned! {ty.span()=>
             * <#ty as #minnow::Bounded>::weight(&(#model))
         }
+    });
+    let wire_terms = fields.iter().map(|f| {
+        let ty = &f.ty;
+        let model = &f.model;
+        quote_spanned! {ty.span()=> .then(<#ty as #minnow::Bounded>::wire_bounds(&(#model))) }
     });
     let bits_terms = fields.iter().map(|f| {
         let ty = &f.ty;
@@ -160,6 +166,7 @@ fn product_metrics(fields: &[FieldSpec], minnow: &TokenStream) -> ProductMetrics
 
     ProductMetrics {
         // Product rule: the type's cardinality is the product of its fields'.
+        wire: quote! { #minnow::WireBounds::default() #( #wire_terms )* },
         weight: quote! { #minnow::Weight::ONE #( #weight_terms )* },
         worst_case_bits: quote! { 0.0_f64 #( #bits_terms )* },
         best_case_bits: quote! { 0.0_f64 #( #best_bits_terms )* },
@@ -349,6 +356,7 @@ fn write_struct(struct_data: StructData, minnow: &TokenStream) -> TokenStream {
         );
         let (impl_generics, ty_generics, where_clause) = bounded_generics.split_for_impl();
 
+        let wire = metrics.wire;
         let weight_body = metrics.weight;
         let worst_case_body = metrics.worst_case_bits;
         let best_case_body = metrics.best_case_bits;
@@ -359,6 +367,8 @@ fn write_struct(struct_data: StructData, minnow: &TokenStream) -> TokenStream {
                 fn weight(_config: &Self::Config) -> #minnow::Weight {
                     #weight_body
                 }
+
+                fn wire_bounds(_config: &Self::Config) -> #minnow::WireBounds { #wire }
 
                 fn worst_case_bits(_config: &Self::Config) -> f64 {
                     #worst_case_body
@@ -398,6 +408,7 @@ struct VariantParts {
     cardinality: TokenStream,
     /// The payload's worst-case bits (an `f64`), zero for unit variants.
     payload_bits: TokenStream,
+    payload_wire: TokenStream,
     /// The payload's best-case bits (an `f64`), zero for unit variants.
     payload_best_bits: TokenStream,
     /// A [`minnow::SizeReport`] node for the variant.
@@ -461,7 +472,7 @@ fn variant_parts(index: usize, variant: &EnumVariant, minnow: &TokenStream) -> V
     let report_child = quote! {
         #minnow::SizeReport::enum_variant(
             #name,
-            model.discriminant_bits(#idx),
+            #minnow::SizeReport::leaf(model.discriminant_bits(#idx), model.wire_bounds(#idx)),
             #payload_report,
         )
     };
@@ -471,6 +482,7 @@ fn variant_parts(index: usize, variant: &EnumVariant, minnow: &TokenStream) -> V
         decode_arm,
         discriminant_weight,
         cardinality: metrics.weight,
+        payload_wire: metrics.wire,
         payload_bits: metrics.worst_case_bits,
         payload_best_bits: metrics.best_case_bits,
         report_child,
@@ -604,7 +616,8 @@ fn enum_bounded_impl(
 
     let cardinalities = parts.iter().map(|p| &p.cardinality);
 
-    // `worst_case_bits`: max over variants of (discriminant bits + payload bits).
+    // `worst_case_bits`: max over variants of (discriminant bits + payload
+    // bits).
     let worst_case_terms = parts.iter().enumerate().map(|(i, p)| {
         let idx = syn::Index::from(i);
         let payload_bits = &p.payload_bits;
@@ -613,7 +626,8 @@ fn enum_bounded_impl(
         }
     });
 
-    // `best_case_bits`: min over variants of (discriminant bits + payload bits).
+    // `best_case_bits`: min over variants of (discriminant bits + payload
+    // bits).
     let best_case_terms = parts.iter().enumerate().map(|(i, p)| {
         let idx = syn::Index::from(i);
         let payload_best = &p.payload_best_bits;
@@ -622,6 +636,10 @@ fn enum_bounded_impl(
         }
     });
 
+    let wire_terms = parts.iter().enumerate().map(|(i, p)| {
+        let payload = &p.payload_wire;
+        quote! { model.wire_bounds(#i).then(#payload) }
+    });
     let report_children = parts.iter().map(|p| &p.report_child);
 
     quote! {
@@ -629,6 +647,11 @@ fn enum_bounded_impl(
             fn weight(_config: &Self::Config) -> #minnow::Weight {
                 // Sum rule: the type's cardinality is the sum of its variants'.
                 #minnow::Weight::ZERO #( + #cardinalities )*
+            }
+
+            fn wire_bounds(_config: &Self::Config) -> #minnow::WireBounds {
+                let model = #model_ctor;
+                [#(#wire_terms),*].into_iter().reduce(#minnow::WireBounds::either).unwrap_or_default()
             }
 
             fn worst_case_bits(_config: &Self::Config) -> f64 {
