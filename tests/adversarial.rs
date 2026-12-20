@@ -22,11 +22,8 @@ pub struct Report {
     pub battery_ok: Option<bool>,
 }
 
-/// A fixture exercising the variable-length models: a bounded `Vec` (issue
-/// #5) and a bounded `String` (issue #3), both of which decode a length
-/// prefix from untrusted input before looping — exactly the code path that
-/// must reject a corrupt/oversized decoded length rather than trying to
-/// allocate or read past `max_len`/`max_length`.
+/// A bounded vector and string used to test length-prefix validation on
+/// untrusted input.
 #[derive(Debug, Encodeable, PartialEq)]
 pub struct WithSequences {
     #[encode(seq(max_len = 6))]
@@ -86,9 +83,7 @@ fn random_bytes_never_panic() {
         assert_no_panic::<Report>(&buf);
         assert_no_panic::<WithSequences>(&buf);
 
-        // `Vec`/`String` have no `Default` config (there is no sensible
-        // universal `max_len`/`max_length`), so they aren't `Encodeable` and
-        // must be exercised through `decode_bytes_with_config` directly.
+        // Vectors and strings require explicit length limits.
         let _ = <Vec<bool> as minnow::Encodeable>::decode_bytes_with_config(
             &buf,
             minnow::SeqModel {
@@ -197,9 +192,8 @@ fn corrupt_and_truncated_sequences_never_panic_or_oom() {
 
 #[test]
 fn truncations_are_rejected() {
-    // Under uniform weighting `Report` has a single exact encoded length, so the
-    // up-front length check rejects every truncation with `DecodeError::Length`
-    // rather than silently decoding a zero-padded, wrong value.
+    // This sample reaches the schema's minimum byte length. Every shorter
+    // input falls outside the window. Other schemas can admit truncations.
     let report = Report {
         x: 1234.5,
         vehicle_class: Some(VehicleClass::Ship),

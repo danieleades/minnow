@@ -1,6 +1,5 @@
-//! The size law: under default (automatic) weighting every value of a schema
-//! encodes to (essentially) the same length, and that length is bounded by
-//! `size_report().total_bytes()`.
+//! Check the wire bound and observed length variation for these fixtures.
+//! Uniform ideal costs can still produce different byte lengths.
 
 use std::fmt::Debug;
 

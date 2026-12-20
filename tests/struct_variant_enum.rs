@@ -1,7 +1,4 @@
-//! Struct-style, multi-field-tuple, and mixed unit/tuple/struct enum
-//! variants (issue #4). Verifies round-tripping *and* the size law: every
-//! value of the schema encodes to a length bounded by
-//! `size_report().total_bytes()`.
+//! Round-trip and size-law tests for unit, tuple, and struct enum variants.
 
 use minnow::{Bounded, Encodeable};
 
@@ -9,7 +6,7 @@ use minnow::{Bounded, Encodeable};
 pub enum Shape {
     /// Unit variant.
     Point,
-    /// Multi-field tuple variant — attributes live on the fields now.
+    /// Multi-field tuple variant with field attributes.
     Circle(
         #[encode(float(min = 0.0, max = 1_000.0, precision = 1))] f64,
         #[encode(float(min = -1_000.0, max = 1_000.0, precision = 0))] f64,

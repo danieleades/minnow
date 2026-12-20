@@ -1,7 +1,4 @@
-//! Struct-style and multi-field tuple enum variants (issue #4), fully
-//! derived — contrast with `examples/struct_enum.rs`, which deliberately
-//! hand-writes its `Encodeable` impl to show what the derive used to be
-//! unable to generate.
+//! Deriving codecs for struct-style and multi-field tuple enum variants.
 
 use minnow::{Bounded, Encodeable};
 

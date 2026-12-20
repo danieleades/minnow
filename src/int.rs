@@ -1,5 +1,4 @@
-//! A model for bounded integers (issue #3's sibling: the numeric leaf that
-//! [`crate::StringModel`]/[`crate::SeqModel`] build on for byte alphabets).
+//! A model for bounded integers.
 //!
 //! [`IntModel<T>`] encodes a value of an integer type `T` uniformly over an
 //! inclusive `min..=max` range: weight `max − min + 1`, one symbol per value.
@@ -163,10 +162,10 @@ where
     T: PrimInt + std::fmt::Debug,
 {
     type B = u128;
+    type Error = Infallible;
     type Symbol = T;
-    type ValueError = Infallible;
 
-    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::ValueError> {
+    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::Error> {
         let offset = self.offset(*symbol);
         #[allow(clippy::range_plus_one)]
         Ok(offset..offset + 1)

@@ -1,60 +1,15 @@
-//! Cardinality weights — the semiring that underpins Minnow's size model.
-//!
-//! Every encodeable type `T` (under a given configuration) has a **weight**
-//! `W(T)`: the number of distinct values it can encode. Algebraic data types
-//! map onto a semiring homomorphism into the natural numbers:
-//!
-//! | Type | Weight |
-//! |------|--------|
-//! | leaf model (`bool`, quantised `f64`, …) | the model's denominator `N` |
-//! | product (struct, tuple, `[T; N]`) | `∏ W(fieldᵢ)` |
-//! | sum (enum, [`Option<T>`]) | `Σ W(variantᵥ)` |
-//!
-//! # Semiring laws
-//!
-//! [`Weight`] forms a commutative semiring `(ℕ, +, ×, 0, 1)`:
-//!
-//! * `+` is associative and commutative, with identity [`Weight::ZERO`];
-//! * `×` is associative and commutative, with identity [`Weight::ONE`];
-//! * `×` distributes over `+`;
-//! * [`Weight::ZERO`] annihilates under `×` (`0 × w = 0`).
-//!
-//! The size report ([`crate::SizeReport`]) is the image of this semiring under
-//! the homomorphism `w ↦ log₂ w`, which turns products into sums of bit counts.
-//!
-//! # Why this matters (minimax optimality)
-//!
-//! Encoding an enum discriminant with interval widths proportional to each
-//! variant's payload weight makes *every* value of a type cost exactly
-//! `log₂ W(T)` bits (plus at most two bits of coder-termination overhead). That
-//! is the information-theoretic minimum worst-case length for a code over
-//! `W(T)` values: no code can beat `log₂ W(T)` in the worst case, and uniform
-//! leaves plus weighted discriminants achieve it with equality.
-//!
-//! # Saturation
-//!
-//! A product of weights overflows `u128` for messages larger than ~16 bytes, so
-//! the arithmetic here is **saturating** rather than wrapping. Saturation is
-//! *sticky*: once a computation reaches [`Weight::SATURATED`] every subsequent
-//! `+`/`×` stays saturated, and [`Weight::is_saturated`] lets callers detect
-//! it. A saturated weight is a *lower bound* on the true cardinality, so
-//! callers that need an exact figure (the size report) should accumulate in
-//! `f64` log₂-space instead of reading [`Weight::log2`] off a
-//! possibly-saturated product.
-
 use std::ops::{Add, Mul};
 
-/// The number of distinct values an encodeable type can represent.
+/// The number of choices in a model, used to weight enum variants.
 ///
-/// A newtype over `u128` with saturating semiring arithmetic. See the
-/// module documentation for the semiring laws and the meaning of
-/// saturation.
+/// Multiply field weights for a struct and add variant weights for an enum.
+/// For example, `Option<bool>` has three choices, one for `None` and two for
+/// `Some`. A manual variant weight changes how the tag is encoded without
+/// changing this count.
 ///
-/// The sentinel value [`u128::MAX`] denotes a *saturated* weight — a
-/// cardinality at least that large, whose exact value was lost to overflow.
-/// Construct weights with [`Weight::new`], combine them with `+`/`*` (or the
-/// explicit `saturating_*` methods), and read the bit cost with
-/// [`Weight::log2`].
+/// Arithmetic saturates at [`u128::MAX`]. Use
+/// [`crate::SizeReport::total_bytes`] for a message budget, even when the count
+/// fits in a `u128`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Weight(u128);
 
@@ -63,7 +18,7 @@ impl Weight {
     /// (for example a unit struct or unit enum variant), which costs zero bits.
     pub const ONE: Self = Self(1);
     /// A saturated weight — a cardinality at least [`u128::MAX`], whose exact
-    /// value overflowed. Saturation is sticky (see the module documentation).
+    /// value may have overflowed.
     pub const SATURATED: Self = Self(u128::MAX);
     /// The additive identity: a type with no encodable values.
     pub const ZERO: Self = Self(0);
@@ -140,9 +95,9 @@ impl Weight {
     /// possible.
     #[must_use]
     pub fn log2(self) -> f64 {
-        // A `u128 -> f64` cast loses precision beyond 53 bits, but a size report
-        // is accurate to a fraction of a bit regardless, which is far finer than
-        // any use of the figure requires.
+        // A `u128 -> f64` cast loses precision beyond 53 bits, but a size
+        // report is accurate to a fraction of a bit regardless, which is far
+        // finer than any use of the figure requires.
         #[allow(clippy::cast_precision_loss)]
         let value = self.0 as f64;
         value.log2()

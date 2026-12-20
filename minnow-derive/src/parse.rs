@@ -324,10 +324,8 @@ impl Model {
 ///
 /// A variant may carry an optional payload [`Model`] (as for a struct field)
 /// and/or an optional manual discriminant `#[encode(weight = N)]` override. The
-/// two are distinguished by shape: `weight = N` is a name/value pair,
-/// everything else is a model. Keeping this separate from [`parse_attributes`]
-/// leaves struct-field parsing untouched; full attribute unification is
-/// deferred.
+/// two are distinguished by shape: `weight = N` is a name/value pair and
+/// everything else is a model.
 fn parse_variant_attributes(
     attrs: &[syn::Attribute],
 ) -> darling::Result<(Option<Model>, Option<u128>)> {

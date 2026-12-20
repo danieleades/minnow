@@ -90,19 +90,22 @@ impl Bounded for MyEnum {
         1.0
     }
 
+    fn wire_bounds(config: &()) -> minnow::WireBounds {
+        Self::report(config).bounds
+    }
+
     fn report(_config: &Self::Config) -> SizeReport {
-        let x_bits = Weight::new(x_model().denominator()).log2();
-        let y_bits = Weight::new(y_model().denominator()).log2();
+        let tag = bool::size_report();
         SizeReport::sum(vec![
             SizeReport::enum_variant(
                 "A",
-                1.0,
+                tag.clone(),
                 SizeReport::product(vec![
-                    SizeReport::leaf(x_bits).with_name("x"),
-                    SizeReport::leaf(y_bits).with_name("y"),
+                    f64::report(&x_model()).with_name("x"),
+                    f64::report(&y_model()).with_name("y"),
                 ]),
             ),
-            SizeReport::enum_variant("B", 1.0, SizeReport::leaf(0.0)),
+            SizeReport::enum_variant("B", tag, <()>::size_report()),
         ])
     }
 }

@@ -1,6 +1,6 @@
 // The legacy variant-level payload model (`#[encode(float(...))] Foo(f64)`)
 // only makes sense for a single-field tuple variant. On a multi-field
-// tuple variant it used to be silently applied to just the first field and
+// tuple variant it could be silently applied to only the first field and
 // ignore the rest; now it must be a clean compile error instead, pointing
 // users at putting `#[encode]` attributes on the individual fields.
 use minnow_derive::Encodeable;

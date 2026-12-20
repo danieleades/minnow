@@ -131,10 +131,12 @@ mod write;
 /// }
 /// ```
 ///
-/// See the `minnow` crate documentation ("How Minnow compresses" in the
-/// README) for the weighted-enum theory: this is the same mechanism behind
-/// automatic weighting, so it composes with both the worst-case-optimal
-/// default and a manually-supplied prior.
+/// A higher weight makes the variant cheaper to select. This can increase
+/// the maximum message size. Use `Bounded::size_report()` to check the budget.
+///
+/// For an unbounded type, use `Encodeable::decode_bytes_unvalidated` and
+/// provide your own framing.
+///
 ///
 /// # Generics
 ///

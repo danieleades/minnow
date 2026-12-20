@@ -31,6 +31,13 @@ where
         Weight::ONE + T::weight(config)
     }
 
+    fn wire_bounds(config: &Self::Config) -> crate::WireBounds {
+        let model = option_discriminant::<T>(config);
+        model
+            .wire_bounds(0)
+            .either(model.wire_bounds(1).then(T::wire_bounds(config)))
+    }
+
     fn worst_case_bits(config: &Self::Config) -> f64 {
         // Under exact weighting both variants cost `log₂(1 + W(T))`; the max
         // also stays correct if the discriminant is rescaled.
@@ -48,11 +55,7 @@ where
     }
 }
 
-// `Option<T>`'s *codec* requires `T: Bounded`, not just `T: Encodeable`: the
-// discriminant's interval widths are `{None: 1, Some: W(T)}`, so encoding is
-// itself defined in terms of `T`'s cardinality. An `Option` of an unbounded
-// type would need a differently-weighted discriminant model — a follow-up,
-// not a hole: the type system states the requirement exactly.
+// The tag model needs the payload weight even when encoding a single value.
 impl<T> Encodeable for Option<T>
 where
     T: Bounded,
@@ -67,8 +70,6 @@ where
     where
         W: BitWrite,
     {
-        // Every value of `Option<T>` costs exactly `log₂(1 + W(T))` bits under
-        // the shared weighted discriminant.
         let model = option_discriminant::<T>(&config);
         if let Some(x) = self {
             visitor.encode_one(model, &1_u32)?;
@@ -237,6 +238,10 @@ where
         n * T::best_case_bits(config)
     }
 
+    fn wire_bounds(config: &Self::Config) -> crate::WireBounds {
+        T::wire_bounds(config).repeat(N)
+    }
+
     fn report(config: &Self::Config) -> SizeReport {
         // A compact tree — one element *template* rather than one node per
         // element (`N` can be large, and this report is built on every
@@ -246,6 +251,7 @@ where
         SizeReport {
             name: None,
             bits: Self::worst_case_bits(config),
+            bounds: Self::wire_bounds(config),
             children: vec![element],
         }
     }
@@ -329,7 +335,7 @@ mod tests {
         let mut encoder = EncodeVisitor::new(PRECISION, &mut bit_writer);
 
         input.encode(&mut encoder).unwrap();
-        encoder.flush().unwrap();
+        encoder.finish().unwrap();
         bit_writer.byte_align().unwrap();
         bit_writer.flush().unwrap();
 
@@ -364,7 +370,7 @@ mod tests {
         input
             .encode_with_config(&mut encoder, config.clone())
             .unwrap();
-        encoder.flush().unwrap();
+        encoder.finish().unwrap();
         bit_writer.byte_align().unwrap();
         bit_writer.flush().unwrap();
 
@@ -384,9 +390,7 @@ mod tests {
     fn unit_type_costs_zero_bits() {
         assert_eq!(<() as Bounded>::weight(&()), crate::Weight::ONE);
         assert_eq!(<() as Bounded>::worst_case_bits(&()), 0.0);
-        // Zero payload bits still incurs coder-termination overhead, rounded
-        // up to a whole byte.
-        assert_eq!(().encode_bytes().unwrap().len(), 1);
-        assert_eq!(<() as Bounded>::size_report().total_bytes(), 1);
+        assert_eq!(().encode_bytes().unwrap().len(), 0);
+        assert_eq!(<() as Bounded>::size_report().total_bytes(), 0);
     }
 }

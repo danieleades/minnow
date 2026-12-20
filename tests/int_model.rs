@@ -1,6 +1,5 @@
-//! Round-trip and size-law tests for bounded integers (`IntModel`, issue #3's
-//! numeric sibling), both hand-configured and via the `#[encode(int(...))]`
-//! derive sugar.
+//! Round-trip and size-law tests for hand-configured and derived integer
+//! models.
 
 use minnow::{Bounded, Encodeable, IntModel};
 

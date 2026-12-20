@@ -7,28 +7,17 @@ use arithmetic_coding::one_shot;
 
 use crate::MAX_DENOMINATOR;
 
-/// A one-shot model over `k` symbols whose interval widths are proportional to
-/// caller-supplied weights `w₁ … w_k`.
+/// A one-shot model that assigns a width to each enum variant.
 ///
-/// This generalises [`OneShot`](crate::OneShot) (which is the uniform special
-/// case, all widths equal). Giving symbol `v` an interval of width `wᵥ` out of
-/// a total `S = Σ wᵥ` makes it cost `log₂(S / wᵥ)` bits. When the weights are
-/// the payload cardinalities of an enum's variants, the discriminant cost of a
-/// variant plus its payload cost sums to `log₂ S` for **every** value — the
-/// minimax-optimal uniform code over the whole type (see [`crate::Weight`]).
+/// For example, `WeightedModel::new([1, 3])` gives the second variant three
+/// quarters of the interval. With uniform payloads and exact weights,
+/// weighting by the number of payload choices equalises ideal costs.
 ///
 /// # Rescaling
 ///
-/// The arithmetic coder requires the total denominator `S` to stay within
-/// [`MAX_DENOMINATOR`](crate::MAX_DENOMINATOR). If the supplied weights sum to
-/// more than that, they are rescaled proportionally to a total of exactly
-/// `MAX_DENOMINATOR` using integer largest-remainder rounding, with every width
-/// kept `≥ 1` so no symbol becomes unencodable.
-///
-/// Rescaling perturbs the induced distribution slightly; the extra redundancy
-/// is `Σᵥ (wᵥ/S) · log₂((wᵥ/S) / (w̃ᵥ/S̃))` bits, where `w̃` are the rescaled
-/// weights. At `S̃ = MAX_DENOMINATOR ≈ 2⁶²` this is negligible (far below one
-/// bit) for any realistic schema.
+/// When the total exceeds [`MAX_DENOMINATOR`], Minnow rescales the weights
+/// and reserves at least one unit for every variant. [`Self::wire_bounds`]
+/// uses the resulting widths.
 #[derive(Debug, Clone)]
 pub struct WeightedModel {
     /// Cumulative sums: `cumulative[0] = 0`, `cumulative[i+1] = cumulative[i] +
@@ -109,7 +98,12 @@ impl WeightedModel {
         self.cumulative[index + 1] - self.cumulative[index]
     }
 
-    /// The worst-case bits to encode symbol `index`: `log₂(S / wᵢ)`.
+    /// Integer coder bounds using the actual (possibly rescaled) width.
+    pub fn wire_bounds(&self, index: usize) -> crate::WireBounds {
+        crate::WireBounds::symbol(self.width(index), self.total())
+    }
+
+    /// The ideal bits to encode symbol `index`: `log₂(S / wᵢ)`.
     #[must_use]
     pub fn discriminant_bits(&self, index: usize) -> f64 {
         // `u128 -> f64` loses precision beyond 53 bits, but the ratio is a size
@@ -196,10 +190,10 @@ fn rescale(weights: &[u128], target: u128) -> Vec<u128> {
 
 impl one_shot::Model for WeightedModel {
     type B = u128;
+    type Error = Infallible;
     type Symbol = u32;
-    type ValueError = Infallible;
 
-    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::ValueError> {
+    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::Error> {
         let index = *symbol as usize;
         debug_assert!(
             index < self.len(),
@@ -214,8 +208,8 @@ impl one_shot::Model for WeightedModel {
     }
 
     fn symbol(&self, value: Self::B) -> Self::Symbol {
-        // `cumulative` is sorted and starts at 0, so `partition_point` finds the
-        // interval `[cumulative[i], cumulative[i+1])` containing `value`.
+        // `cumulative` is sorted and starts at 0, so `partition_point` finds
+        // the interval `[cumulative[i], cumulative[i+1])` containing `value`.
         let index = self.cumulative.partition_point(|&c| c <= value) - 1;
         // `index < len <= u32::MAX` for any real schema.
         #[allow(clippy::cast_possible_truncation)]

@@ -1,12 +1,11 @@
-//! A length-prefixed model for bounded sequences (`Vec<T>`, issue #5), and the
-//! byte-sequence machinery [`crate::StringModel`] builds on.
+//! A length-prefixed model for bounded sequences such as `Vec<T>`.
 //!
 //! # Wire format
 //!
 //! A sequence of at most `max_len` elements is encoded as:
 //!
 //! 1. a **uniform** length symbol over `0..=max_len` (`max_len + 1` equally
-//!    likely values), costing exactly `log₂(max_len + 1)` bits;
+//!    likely values), with an ideal cost of `log₂(max_len + 1)` bits;
 //! 2. that many elements, each encoded with the shared `elem` config.
 //!
 //! # The math
@@ -26,26 +25,15 @@
 //! best_case_bits  = log₂(L + 1)                            (the empty vector)
 //! ```
 //!
-//! # Deliberate design decision: uniform, not cardinality-weighted, length
+//! # Why use a uniform length prefix?
 //!
-//! A *cardinality*-weighted length prefix (interval width `W(T)^k` for length
-//! `k`, à la [`crate::WeightedModel`]) would make every value of `Vec<T>` cost
-//! exactly `log₂ W(Vec<T>)` bits — matching the minimax-optimal scheme used
-//! for enums (see the crate documentation). But it would also make the
-//! **empty** vector cost almost as much as the **longest** one, since nearly
-//! all of `W(Vec<T>)`'s cardinality lives in the `k = L` term. That defeats
-//! the purpose of a variable-length field: short values should be cheap. The
-//! uniform length prefix trades a worst-case redundancy of
-//! `log₂(L + 1) − log₂(A / (A − 1))` bits (where `A = W(T)`) for exactly that
-//! property — a short vector costs `log₂(L + 1) + k · log₂ A`, not
-//! `log₂ W(Vec<T>)` regardless of `k`. A cardinality-weighted opt-in can be
-//! added later; it is not implemented here.
+//! If each element has `A` equally likely values, a length-`k` sequence
+//! costs `log₂(L + 1) + k · log₂ A` ideal bits. Short sequences stay cheap.
+//! Weighting each length by its number of possible sequences would instead
+//! equalise the ideal cost across all sequences, including the empty one.
 //!
-//! Because the length prefix is uniform, `Vec<T>`'s `best_case_bits` and
-//! `worst_case_bits` genuinely differ (unlike every uniformly-weighted
-//! fixed-size type), so the pre-decode length window (see
-//! [`crate::DecodeError::Length`]) is wide rather than pinned to an exact
-//! value — it still never rejects a genuinely valid encoding.
+//! Use [`crate::Bounded::wire_bounds`] to budget actual bytes. The length
+//! prefix and the elements share one arithmetic stream and one ending.
 
 use std::{convert::Infallible, ops::Range};
 
@@ -69,10 +57,10 @@ struct LengthModel {
 
 impl one_shot::Model for LengthModel {
     type B = u128;
+    type Error = Infallible;
     type Symbol = u32;
-    type ValueError = Infallible;
 
-    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::ValueError> {
+    fn probability(&self, symbol: &Self::Symbol) -> Result<Range<Self::B>, Self::Error> {
         let value = u128::from(*symbol);
         #[allow(clippy::range_plus_one)]
         Ok(value..value + 1)
@@ -93,8 +81,8 @@ impl one_shot::Model for LengthModel {
 /// The configuration for a bounded sequence: a maximum length and the
 /// per-element configuration.
 ///
-/// See the module documentation for the wire format and the weight/bit-cost
-/// formulas.
+/// The encoder writes a uniform length in `0..=max_len`, followed by that
+/// many elements. An empty vector costs only the length prefix.
 #[derive(Debug, Clone, Copy)]
 pub struct SeqModel<C> {
     /// The maximum number of elements the sequence may contain.
@@ -139,6 +127,12 @@ where
         total
     }
 
+    fn wire_bounds(config: &Self::Config) -> crate::WireBounds {
+        let length = crate::WireBounds::symbol(1, u128::from(config.max_len) + 1);
+        let full = T::wire_bounds(&config.elem).repeat(config.max_len as usize);
+        length.then(crate::WireBounds::default().either(full))
+    }
+
     fn worst_case_bits(config: &Self::Config) -> f64 {
         let length_bits = length_bits(config.max_len);
         f64::from(config.max_len).mul_add(T::worst_case_bits(&config.elem), length_bits)
@@ -150,17 +144,18 @@ where
     }
 
     fn report(config: &Self::Config) -> SizeReport {
-        // A compact tree — a `length` leaf plus one element *template* —
-        // rather than one node per slot: `max_len` may be in the billions,
-        // and this report is built on every `decode_bytes` call. The node's
-        // bit total is computed arithmetically instead of summed from
-        // children, so it stays exact.
-        let length_leaf = SizeReport::leaf(length_bits(config.max_len)).with_name("length");
+        // Show one element template even when the limit is very large.
+        let length_leaf = SizeReport::leaf(
+            length_bits(config.max_len),
+            crate::WireBounds::symbol(1, u128::from(config.max_len) + 1),
+        )
+        .with_name("length");
         let element =
             T::report(&config.elem).with_name(format!("element (worst case × {})", config.max_len));
         SizeReport {
             name: None,
             bits: Self::worst_case_bits(config),
+            bounds: Self::wire_bounds(config),
             children: vec![length_leaf, element],
         }
     }
@@ -332,9 +327,8 @@ mod tests {
         assert!(matches!(err, crate::EncodeError::TooLong { .. }));
     }
 
-    /// The report (and the decode length check that used to build it) must
-    /// stay `O(1)` in `max_len`: a huge but valid bound must not materialise
-    /// one node per element slot.
+    /// Reports must stay `O(1)` in `max_len` and contain one element template,
+    /// not one node per element slot.
     #[test]
     fn report_is_compact_for_huge_bounds() {
         let config = SeqModel {
