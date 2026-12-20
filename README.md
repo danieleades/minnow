@@ -130,12 +130,6 @@ pass this check and decode to a different value because the arithmetic
 decoder treats missing bits as zeros. Use framing to separate messages
 and a checksum if you need to detect accidental corruption.
 
-If you're upgrading from a version of Minnow that used arithmetic-coding
-0.5, update both ends together. The encoder now needs fewer bits to finish
-some messages. For example, a full-range `u32` takes four bytes and `()`
-takes none. A reader using the old length bounds may reject a shorter
-message, and a new reader may reject an older message with extra padding.
-
 ## Comparison with DCCL
 
 [DCCL](https://libdccl.org/) is a compact message encoding library also
