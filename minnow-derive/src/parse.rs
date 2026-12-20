@@ -149,7 +149,16 @@ pub enum Model {
 
 impl Model {
     fn from_attribute(attr: &Attribute) -> darling::Result<Self> {
-        Self::from_meta(&attr.meta)
+        let syn::Meta::List(list) = &attr.meta else {
+            return Self::from_meta(&attr.meta);
+        };
+        let items = ast::NestedMeta::parse_meta_list(list.tokens.clone())?;
+        // Darling's enum parser treats an invalid expression as a literal.
+        // Keep the original syntax error and its span for `config = ...`.
+        if let [ast::NestedMeta::NameValueInvalidExpr(item)] = items.as_slice() {
+            return Err(item.error.clone());
+        }
+        Self::from_list(&items).map_err(|error| error.with_span(attr))
     }
 
     /// Lower an optional parsed model to the config expression the generated
