@@ -9,7 +9,7 @@
 //! `t + sum(log2(R/r)) + log2(R_final / (4Q))`.
 //!
 //! The last term lies in (-2, 0]. The final prefix fits inside the interval,
-//! so its width 2^-t is at most R_final / (4Q). Thus the sum alone is a lower
+//! so its width `2^-t` is at most `R_final / (4Q)`. Thus the sum is a lower
 //! bound. Track both ends of the sum in fixed point.
 //! Independently, k = ceil(log2(d/w)) gives r >= floor(R / 2^k), so
 //! floor(log2 r) >= floor(log2 R) - k. Summing this potential over the
@@ -29,6 +29,11 @@ pub struct WireBounds {
     lower: u128,
     upper: u128,
     whole: u128,
+    // From a full interval, a unit-width symbol over 2^k choices simply
+    // emits its k-bit index and restores the full interval with no pending
+    // bits. Stream::finish then writes nothing. Other symbols may leave
+    // pending bits, even if their width/denominator ratio is a power of two.
+    needs_termination: bool,
 }
 
 impl WireBounds {
@@ -57,6 +62,7 @@ impl WireBounds {
             lower: dl.saturating_sub(wh + margin),
             upper: dh + margin - wl,
             whole: u128::from((denominator.div_ceil(width) - 1).ilog2() + 1),
+            needs_termination: width != 1 || !denominator.is_power_of_two(),
         }
     }
 
@@ -66,6 +72,7 @@ impl WireBounds {
             lower: self.lower.saturating_add(other.lower),
             upper: self.upper.saturating_add(other.upper),
             whole: self.whole.saturating_add(other.whole),
+            needs_termination: self.needs_termination || other.needs_termination,
         }
     }
 
@@ -75,6 +82,7 @@ impl WireBounds {
             lower: self.lower.min(other.lower),
             upper: self.upper.max(other.upper),
             whole: self.whole.max(other.whole),
+            needs_termination: self.needs_termination || other.needs_termination,
         }
     }
 
@@ -84,6 +92,7 @@ impl WireBounds {
             lower: self.lower.saturating_mul(n as u128),
             upper: self.upper.saturating_mul(n as u128),
             whole: self.whole.saturating_mul(n as u128),
+            needs_termination: n != 0 && self.needs_termination,
         }
     }
 
@@ -97,7 +106,8 @@ impl WireBounds {
     /// Saturates at the largest addressable byte count.
     #[must_use]
     pub fn max_bytes(self) -> usize {
-        bytes((self.upper / UNIT).min(self.whole) + 2)
+        let ending = if self.needs_termination { 2 } else { 0 };
+        bytes((self.upper / UNIT).min(self.whole) + ending)
     }
 }
 

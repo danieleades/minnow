@@ -55,11 +55,7 @@ where
     }
 }
 
-// `Option<T>`'s *codec* requires `T: Bounded`, not just `T: Encodeable`: the
-// discriminant's interval widths are `{None: 1, Some: W(T)}`, so encoding is
-// itself defined in terms of `T`'s cardinality. An `Option` of an unbounded
-// type would need a differently-weighted discriminant model — a follow-up,
-// not a hole: the type system states the requirement exactly.
+// The tag model needs the payload weight even when encoding a single value.
 impl<T> Encodeable for Option<T>
 where
     T: Bounded,
@@ -74,8 +70,6 @@ where
     where
         W: BitWrite,
     {
-        // Every value of `Option<T>` costs exactly `log₂(1 + W(T))` bits under
-        // the shared weighted discriminant.
         let model = option_discriminant::<T>(&config);
         if let Some(x) = self {
             visitor.encode_one(model, &1_u32)?;
@@ -397,6 +391,6 @@ mod tests {
         assert_eq!(<() as Bounded>::weight(&()), crate::Weight::ONE);
         assert_eq!(<() as Bounded>::worst_case_bits(&()), 0.0);
         assert_eq!(().encode_bytes().unwrap().len(), 0);
-        assert_eq!(<() as Bounded>::size_report().total_bytes(), 1);
+        assert_eq!(<() as Bounded>::size_report().total_bytes(), 0);
     }
 }

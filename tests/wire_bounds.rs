@@ -46,12 +46,36 @@ fn wide_symbols_at_both_ends_and_in_nested_sequences() {
 
 #[test]
 fn full_range_integers_need_no_extra_byte() {
-    assert_eq!(u32::size_report().total_bytes(), 5);
+    assert_eq!(u32::size_report().total_bytes(), 4);
+    assert_eq!(<[u32; 8]>::size_report().total_bytes(), 32);
+    assert_eq!(u32::MAX.encode_bytes().unwrap(), [0xff; 4]);
+    assert!(u32::decode_bytes(&[0; 5]).is_err());
     assert_eq!(check(&0u32, IntModel::default()), 4);
     assert_eq!(check(&[0u32; 8], IntModel::default()), 32);
     for n in 0..=u8::MAX {
         assert_eq!(check(&n, IntModel::default()), 1);
     }
+}
+
+#[test]
+fn only_skip_termination_when_every_symbol_preserves_the_full_interval() {
+    #[derive(Debug, PartialEq, Encodeable, Clone, Copy)]
+    enum Tag {
+        Low,
+        #[encode(weight = 2)]
+        Middle,
+        High,
+    }
+
+    assert_eq!(check(&[Tag::Middle; 8], ()), 2);
+    let byte = WireBounds::symbol(1, 256);
+    let middle_half = WireBounds::symbol(2, 4);
+    // The middle two quarters defer a bit. Finishing must resolve it.
+    let mixed = byte.either(middle_half.repeat(8));
+    assert_eq!(mixed.max_bytes(), 2);
+    assert_eq!(middle_half.repeat(0).then(byte).max_bytes(), 1);
+    assert_eq!(byte.then(middle_half).max_bytes(), 2);
+    assert_eq!(middle_half.then(byte).max_bytes(), 2);
 }
 
 #[test]

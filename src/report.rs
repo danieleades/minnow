@@ -10,14 +10,11 @@ pub const TERMINATION_BITS: f64 = 2.0;
 
 /// A tree describing ideal costs and worst-case wire bounds.
 ///
-/// Each node names a field or variant (`None` for anonymous/root nodes), the
-/// worst-case ideal `bits` it contributes (already aggregated over its
-/// subtree), and its `children`. See the module documentation for how the
-/// aggregation works and why it is accumulated in `f64` log-space.
-///
-/// Use [`total_bits`](SizeReport::total_bits) /
-/// [`total_bytes`](SizeReport::total_bytes) for the headline figures, or the
-/// [`Display`](fmt::Display) impl for an indented per-field breakdown.
+/// Print the report to see which fields cost the most. [`Self::total_bits`]
+/// estimates the ideal cost before integer rounding and finalisation.
+/// [`Self::total_bytes`] gives a safe upper bound for the complete message.
+/// Fields share a stream, so adding individual byte bounds can overestimate
+/// the space needed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SizeReport {
     /// The field or variant name, or `None` for an anonymous / root node.
@@ -179,14 +176,14 @@ mod tests {
     #[test]
     #[allow(clippy::float_cmp)]
     fn bytes_round_up_with_termination() {
-        // The bound allows up to 6 + 2 bits, which fit in one byte.
+        // A uniform power-of-two alphabet leaves no bits to finish.
         assert_eq!(
-            SizeReport::leaf(6.0, WireBounds::symbol(1, 64)).total_bytes(),
+            SizeReport::leaf(8.0, WireBounds::symbol(1, 256)).total_bytes(),
             1
         );
-        // The bound allows up to 7 + 2 bits, so reserve two bytes.
+        // With 129 choices the bound allows seven shifts and two final bits.
         assert_eq!(
-            SizeReport::leaf(7.0, WireBounds::symbol(1, 128)).total_bytes(),
+            SizeReport::leaf(129_f64.log2(), WireBounds::symbol(1, 129)).total_bytes(),
             2
         );
         assert_eq!(TERMINATION_BITS, 2.0);
