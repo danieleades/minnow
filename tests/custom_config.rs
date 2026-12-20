@@ -1,17 +1,11 @@
-//! `#[encode(config = <expr>)]` (issue #8): an arbitrary Rust expression
-//! evaluated at runtime as a field's config. Covers both a builtin model
-//! constructed indirectly (proving the sugar and the general form produce
-//! the same wire format) and a fully custom, hand-written
-//! `Encodeable`/`Bounded` leaf whose config is not `float`/`string` sugar at
-//! all.
+//! Tests for `#[encode(config = <expr>)]` with built-in and custom models.
 
 use minnow::{Bounded, DecodeError, DecodeVisitor, EncodeVisitor, Encodeable, Weight};
 
 // --- A custom leaf type with its own bespoke config -------------------------
 
-/// A value clamped to a small inclusive integer range, encoded as a uniform
-/// discriminant. Nothing like `FloatModel`/`StringModel` — this exercises
-/// `#[encode(config = ...)]` against a genuinely custom model.
+/// A value clamped to a small inclusive integer range and encoded with a
+/// uniform discriminant.
 #[derive(Debug, Clone, Copy)]
 pub struct Range {
     min: i32,

@@ -22,11 +22,8 @@ pub struct Report {
     pub battery_ok: Option<bool>,
 }
 
-/// A fixture exercising the variable-length models: a bounded `Vec` (issue
-/// #5) and a bounded `String` (issue #3), both of which decode a length
-/// prefix from untrusted input before looping — exactly the code path that
-/// must reject a corrupt/oversized decoded length rather than trying to
-/// allocate or read past `max_len`/`max_length`.
+/// A bounded vector and string used to test length-prefix validation on
+/// untrusted input.
 #[derive(Debug, Encodeable, PartialEq)]
 pub struct WithSequences {
     #[encode(seq(max_len = 6))]
@@ -86,9 +83,7 @@ fn random_bytes_never_panic() {
         assert_no_panic::<Report>(&buf);
         assert_no_panic::<WithSequences>(&buf);
 
-        // `Vec`/`String` have no `Default` config (there is no sensible
-        // universal `max_len`/`max_length`), so they aren't `Encodeable` and
-        // must be exercised through `decode_bytes_with_config` directly.
+        // Vectors and strings require explicit length limits.
         let _ = <Vec<bool> as minnow::Encodeable>::decode_bytes_with_config(
             &buf,
             minnow::SeqModel {

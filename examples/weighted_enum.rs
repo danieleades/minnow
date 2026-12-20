@@ -1,20 +1,11 @@
-//! Issue #9's optimisation, in miniature: a weighted enum discriminant makes
-//! every value of `Option<VehicleClass>` cost the *same*, minimal number of
-//! bits, rather than paying a fixed 1-bit tax for the `Option` regardless of
-//! how few values the payload has.
+//! How weighting an optional field reduces its worst-case ideal cost.
 //!
 //! `VehicleClass` has three variants (weight 3); wrapped in `Option` that's
 //! `{None: 1, Some: 3}`, total weight `W = 1 + 3 = 4`.
 //!
-//! * **Naive / uniform discriminant** (a plain 50/50 `None`-vs-`Some` bit, then
-//!   the payload if present): `1 + log2(3) ≈ 2.58` bits worst case — the
-//!   discriminant bit is "wasted" because `None` and `Some` aren't equally
-//!   likely outcomes of a 4-value type.
-//! * **Weighted discriminant** (interval widths proportional to `{1, 3}`, what
-//!   Minnow's derive does automatically — see the crate-level "How Minnow
-//!   compresses" docs): exactly `log2(4) = 2.0` bits, for *every* value, no
-//!   annotation required. This is the information-theoretic minimum for a
-//!   4-valued type.
+//! A uniform `None`/`Some` discriminant costs `1 + log2(3) ≈ 2.58` bits in
+//! the worst case. Minnow weights the discriminant `{None: 1, Some: 3}`, so
+//! every value costs `log2(4) = 2.0` bits. No annotation is required.
 
 use minnow::{Bounded, Encodeable};
 
@@ -26,9 +17,7 @@ pub enum VehicleClass {
 }
 
 fn main() {
-    // `Option<VehicleClass>` is exactly the shape issue #9 asked for: no
-    // `#[encode(weight = ...)]` needed, the derive weights `None`/`Some`
-    // automatically by payload cardinality.
+    // The derive weights `None` and `Some` by payload cardinality.
     println!("size report:\n{}", <Option<VehicleClass>>::size_report());
 
     let bits = <Option<VehicleClass>>::worst_case_bits(&());

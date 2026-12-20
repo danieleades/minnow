@@ -1,6 +1,4 @@
-//! The unbounded tier (issue #72): types that implement [`Encodeable`] but
-//! not [`Bounded`] — no weight, no size report, no length-validated decode —
-//! and how they compose with derived schemas via `#[encode(unbounded)]`.
+//! Tests for unbounded types and `#[encode(unbounded)]` schemas.
 
 use minnow::{DecodeError, DecodeVisitor, EncodeVisitor, Encodeable, OneShot, SeqModel};
 

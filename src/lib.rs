@@ -53,60 +53,19 @@ pub mod __private {
     pub use bitstream_io::{BitRead, BitWrite};
 }
 
-/// The precision (in bits) of the arithmetic coder used throughout this crate.
+/// Arithmetic precision shared by all fields in a message.
 ///
-/// Every value is encoded through a single coder state configured with this
-/// precision. It is fixed rather than derived per-model so that many one-shot
-/// models can be chained through one shared state.
-///
-/// # Why 64?
-///
-/// The arithmetic coder's internal state is stored in a `u128` (`B = u128`).
-/// Integer rounding can change encoded length. More precision reduces
-/// that effect and supports larger denominators.
-///
-/// The interval is initialised to `[0, 2^P)` and renormalised so its width
-/// never exceeds `2^P`. Encoding scales the interval by
-/// `range * probability / denominator`, and decoding forms
-/// `(x - low + 1) * denominator / range` — both of which multiply a value up to
-/// `range ≤ 2^P + 1` by a value up to `denominator ≤ D`. The product must fit
-/// in a `u128`:
-///
-/// ```text
-/// (2^P + 1) * D <= 2^128 - 1
-/// ```
-///
-/// With `D = 2^(P - 2)` (see [`MAX_DENOMINATOR`]) this is
-/// `2^(2P - 2) + 2^(P - 2) <= 2^128 - 1`. `P = 65` would need
-/// `2^128 + 2^63`, which overflows, whereas `P = 64` needs only
-/// `2^126 + 2^62`, comfortably inside a `u128`. Hence `P = 64` is the largest
-/// safe precision for `B = u128`.
+/// Minnow uses 64 bits of interval precision in a `u128` register. Keep this
+/// setting on both sides when using the visitors directly. Changing it can
+/// change the encoded bytes and invalidate the bounds in [`SizeReport`].
 pub const PRECISION: u32 = 64;
 
-/// The largest model denominator that can be encoded safely at [`PRECISION`].
+/// Largest model denominator supported at [`PRECISION`].
 ///
-/// # The invariant
-///
-/// This is `arithmetic-coding`'s own guard, restated: the coder computes
-/// `frequency_bits = floor(log2(denominator)) + 1` and requires
-///
-/// ```text
-/// PRECISION >= frequency_bits + 2
-/// ```
-///
-/// Both the arithmetic coder and Minnow enforce this in every build. At
-/// `PRECISION = 64` that admits `frequency_bits <= 62`, i.e.
-///
-/// ```text
-/// D = 2^(PRECISION - 2) - 1 = 2^62 - 1 = 4_611_686_018_427_387_903
-/// ```
-///
-/// Note the `- 1`: a denominator of *exactly* `2^62` has
-/// `frequency_bits = 63` and would need 65 bits of precision. Exceeding `D`
-/// risks silent round-trip corruption, so every model constructor validates
-/// its denominator against this bound — though at `~2^62` (over four
-/// quintillion distinguishable values) the bound is unreachable for any
-/// practical model.
+/// For a denominator with `n` significant bits, arithmetic-coding requires
+/// `n + 2 <= PRECISION <= 128 - n`. This leaves room to normalise the interval
+/// and to multiply its width by the denominator. At 64 bits of precision the
+/// denominator can use at most 62 bits.
 pub const MAX_DENOMINATOR: u128 = (1 << (PRECISION - 2)) - 1;
 
 #[cfg(test)]

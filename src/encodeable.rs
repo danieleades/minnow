@@ -1,19 +1,3 @@
-//! The core codec trait: [`Encodeable`].
-//!
-//! `Encodeable` is deliberately *silent about size*: it says a type can be
-//! encoded and decoded, nothing more. The static size guarantees — weights,
-//! worst-case bits, size reports, and the pre-decode length window — live on
-//! the [`Bounded`] subtrait (see `src/bounded.rs`), so that models with no
-//! finite worst case (open-ended varints, unbounded sequences, adaptive
-//! models) are expressible without weakening the budgets of those that have
-//! one.
-//!
-//! The split follows the standard library's `Iterator` /
-//! `ExactSizeIterator` / `DoubleEndedIterator` pattern: one core trait, with
-//! convenience methods provided directly on it but gated by `where` clauses
-//! (`Self::Config: Default` for the default-config entry points, `Self:
-//! Bounded` for the length-validated ones).
-
 use bitstream_io::{BigEndian, BitRead, BitReader, BitWrite, BitWriter};
 
 use crate::{
@@ -21,24 +5,14 @@ use crate::{
     visitor::{DecodeVisitor, EncodeVisitor},
 };
 
-/// A type that can be encoded to, and decoded from, an arithmetic-coded
-/// stream.
+/// Encode and decode a value as part of an arithmetic-coded message.
 ///
-/// This is the codec tier: implementing it says nothing about *how large* the
-/// encoding can get. Types whose encoded size has a finite worst case should
-/// additionally implement [`Bounded`], which unlocks the size-reporting
-/// methods and the length-validated [`decode_bytes`](Encodeable::decode_bytes)
-/// entry points. A schema built from bounded parts is bounded; a schema
-/// containing even one unbounded field is not, and the type system tracks
-/// that distinction automatically for derived types.
+/// Start with [`Self::encode_bytes`] and [`Self::decode_bytes`] for derived
+/// types. Use the `_with_config` methods to supply a model at runtime. The
+/// encoder and decoder must use the same configuration.
 ///
-/// # Configuration
-///
-/// Every codec is parameterised by a [`Config`](Encodeable::Config) — the
-/// model driving the arithmetic coder (value ranges, precisions, length
-/// bounds, …). Types with a canonical model implement `Default` on their
-/// config, which enables the convenience methods without the `_with_config`
-/// suffix; `#[derive(Encodeable)]` uses `Config = ()`.
+/// [`Bounded`] adds size reporting and length checks. For an unbounded type,
+/// use [`Self::decode_bytes_unvalidated`] with your own message framing.
 pub trait Encodeable {
     /// The type of the configuration used to customise the encoding/decoding.
     type Config;
@@ -64,7 +38,7 @@ pub trait Encodeable {
     /// # Errors
     ///
     /// Returns a [`DecodeError`] if the underlying reader fails or the stream
-    /// is corrupt. Decoding untrusted bytes must never panic.
+    /// contains an invalid symbol. Corruption can go undetected.
     fn decode_with_config<R>(
         visitor: &mut DecodeVisitor<R>,
         config: Self::Config,
@@ -139,15 +113,8 @@ pub trait Encodeable {
     /// Decode a value from a `[u8]` using the provided configuration, with
     /// the input length validated against the schema *before* decoding.
     ///
-    /// Every value of a [`Bounded`] schema encodes to a length within a
-    /// provable window (see [`DecodeError::Length`]); input outside that
-    /// window is rejected without the arithmetic decoder ever running. This
-    /// catches some truncations, which the decoder would otherwise mask by
-    /// zero-padding the exhausted stream. The check is what makes this method
-    /// a `Bounded` privilege — an unbounded schema has no window to check, and
-    /// must use
-    /// [`decode_bytes_unvalidated_with_config`](Encodeable::decode_bytes_unvalidated_with_config)
-    /// instead.
+    /// Reject lengths outside [`Bounded::wire_bounds`]. This catches some
+    /// truncations before the decoder can fill missing bits with zeros.
     ///
     /// # Errors
     ///

@@ -1,5 +1,4 @@
-//! A model for bounded integers (issue #3's sibling: the numeric leaf that
-//! [`crate::StringModel`]/[`crate::SeqModel`] build on for byte alphabets).
+//! A model for bounded integers.
 //!
 //! [`IntModel<T>`] encodes a value of an integer type `T` uniformly over an
 //! inclusive `min..=max` range: weight `max − min + 1`, one symbol per value.

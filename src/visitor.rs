@@ -33,9 +33,8 @@ where
     ///
     /// # Errors
     ///
-    /// This method can fail if the underlying writer cannot be written to.
-    /// This will generally be infallible, as in normal use the writer is a
-    /// `Vec<u8>`.
+    /// Returns `InvalidInput` if the model rejects the value or requires a
+    /// different precision. Propagates errors from the writer.
     pub fn encode_one<M>(&mut self, model: M, value: &M::Symbol) -> io::Result<()>
     where
         M: one_shot::Model<B = u128>,
@@ -57,7 +56,8 @@ where
         }
     }
 
-    /// Finish the message and recover its writer.
+    /// Finish the message and recover its writer. Call `byte_align` on the
+    /// returned writer to pad the last partial byte before extracting bytes.
     ///
     /// # Errors
     /// Returns an error if the underlying writer fails.
@@ -94,7 +94,8 @@ where
     ///
     /// # Errors
     ///
-    /// Returns [`DecodeError::Io`] if the underlying reader fails.
+    /// Returns [`DecodeError::Io`] if the reader fails or the model is
+    /// incompatible with the stream precision.
     ///
     /// Note that a truncated stream does *not* reliably produce an error: the
     /// decoder treats missing bits as zeros (legitimate streams end in

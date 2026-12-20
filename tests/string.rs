@@ -1,5 +1,4 @@
-//! Round-trip tests for `String` (issue #3), both hand-configured
-//! (`StringModel`) and via the `#[encode(string(...))]` derive sugar.
+//! Round-trip tests for hand-configured and derived `String` models.
 
 use minnow::{DecodeError, Encodeable, StringModel};
 

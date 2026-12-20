@@ -1,5 +1,4 @@
-//! A length-prefixed model for bounded sequences (`Vec<T>`, issue #5), and the
-//! byte-sequence machinery [`crate::StringModel`] builds on.
+//! A length-prefixed model for bounded sequences such as `Vec<T>`.
 //!
 //! # Wire format
 //!
@@ -82,8 +81,8 @@ impl one_shot::Model for LengthModel {
 /// The configuration for a bounded sequence: a maximum length and the
 /// per-element configuration.
 ///
-/// See the module documentation for the wire format and the weight/bit-cost
-/// formulas.
+/// The encoder writes a uniform length in `0..=max_len`, followed by that
+/// many elements. An empty vector costs only the length prefix.
 #[derive(Debug, Clone, Copy)]
 pub struct SeqModel<C> {
     /// The maximum number of elements the sequence may contain.
@@ -145,11 +144,7 @@ where
     }
 
     fn report(config: &Self::Config) -> SizeReport {
-        // A compact tree — a `length` leaf plus one element *template* —
-        // rather than one node per slot: `max_len` may be in the billions,
-        // and this report is built on every `decode_bytes` call. The node's
-        // bit total is computed arithmetically instead of summed from
-        // children, so it stays exact.
+        // Show one element template even when the limit is very large.
         let length_leaf = SizeReport::leaf(
             length_bits(config.max_len),
             crate::WireBounds::symbol(1, u128::from(config.max_len) + 1),
@@ -332,9 +327,8 @@ mod tests {
         assert!(matches!(err, crate::EncodeError::TooLong { .. }));
     }
 
-    /// The report (and the decode length check that used to build it) must
-    /// stay `O(1)` in `max_len`: a huge but valid bound must not materialise
-    /// one node per element slot.
+    /// Reports must stay `O(1)` in `max_len` and contain one element template,
+    /// not one node per element slot.
     #[test]
     fn report_is_compact_for_huge_bounds() {
         let config = SeqModel {

@@ -7,28 +7,17 @@ use arithmetic_coding::one_shot;
 
 use crate::MAX_DENOMINATOR;
 
-/// A one-shot model over `k` symbols whose interval widths are proportional to
-/// caller-supplied weights `w₁ … w_k`.
+/// A one-shot model that assigns a width to each enum variant.
 ///
-/// This generalises [`OneShot`](crate::OneShot) (which is the uniform special
-/// case, all widths equal). Giving symbol `v` an interval of width `wᵥ` out of
-/// a total `S = Σ wᵥ` makes it cost `log₂(S / wᵥ)` bits. When the weights are
-/// the payload cardinalities of an enum's variants, the discriminant cost of a
-/// variant plus its payload cost sums to `log₂ S` for **every** value — the
-/// minimax-optimal uniform code over the whole type (see [`crate::Weight`]).
+/// For example, `WeightedModel::new([1, 3])` gives the second variant three
+/// quarters of the interval. With uniform payloads and exact weights,
+/// weighting by the number of payload choices equalises ideal costs.
 ///
 /// # Rescaling
 ///
-/// The arithmetic coder requires the total denominator `S` to stay within
-/// [`MAX_DENOMINATOR`](crate::MAX_DENOMINATOR). If the supplied weights sum to
-/// more than that, they are rescaled proportionally to a total of exactly
-/// `MAX_DENOMINATOR` using integer largest-remainder rounding, with every width
-/// kept `≥ 1` so no symbol becomes unencodable.
-///
-/// Rescaling perturbs the induced distribution slightly; the extra redundancy
-/// is `Σᵥ (wᵥ/S) · log₂((wᵥ/S) / (w̃ᵥ/S̃))` bits, where `w̃` are the rescaled
-/// weights. At `S̃ = MAX_DENOMINATOR ≈ 2⁶²` this is negligible (far below one
-/// bit) for any realistic schema.
+/// When the total exceeds [`MAX_DENOMINATOR`], Minnow rescales the weights
+/// and reserves at least one unit for every variant. [`Self::wire_bounds`]
+/// uses the resulting widths.
 #[derive(Debug, Clone)]
 pub struct WeightedModel {
     /// Cumulative sums: `cumulative[0] = 0`, `cumulative[i+1] = cumulative[i] +

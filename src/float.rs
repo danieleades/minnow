@@ -8,7 +8,7 @@ use num_traits::Float;
 
 use crate::{EncodeError, MAX_DENOMINATOR, ModelError};
 
-/// A [`Model`](arithmetic_coding::Model) which (lossily) encodes and decodes
+/// A [`Model`](arithmetic_coding::one_shot::Model) which (lossily) encodes and decodes
 /// floating point values.
 #[derive(Clone, Debug)]
 #[allow(clippy::module_name_repetitions)]

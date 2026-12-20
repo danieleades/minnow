@@ -1,7 +1,4 @@
-//! `Vec<NavigationReport>`-style nesting: a derived struct (whose own
-//! `Config` is always `()`, so it needs no `elem` expression in the `seq(...)`
-//! sugar) collected into a bounded `Vec`. This is the shape Phase 5's DCCL
-//! comparison example builds on (a fleet of reports in one message).
+//! Tests for a bounded vector of derived structs.
 
 use minnow::{Bounded, Encodeable};
 
@@ -24,9 +21,8 @@ pub struct NavigationReport {
     pub battery_ok: Option<bool>,
 }
 
-/// A bounded fleet of navigation reports: `NavigationReport::Config == ()`,
-/// which implements `Default`, so `elem` is omitted entirely — the same
-/// sugar as an unannotated leaf field.
+/// A bounded fleet of navigation reports. The element config is omitted
+/// because `NavigationReport::Config` is `()` and implements `Default`.
 #[derive(Debug, Encodeable, PartialEq, Clone)]
 pub struct Fleet {
     #[encode(seq(max_len = 10))]

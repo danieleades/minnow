@@ -1,5 +1,4 @@
-//! Round-trip and size-law tests for `Vec<T>` (issue #5), both hand-configured
-//! (`SeqModel`) and via the `#[encode(seq(...))]` derive sugar.
+//! Round-trip and size-law tests for hand-configured and derived sequences.
 
 use minnow::{Bounded, Encodeable, FloatModel, SeqModel};
 

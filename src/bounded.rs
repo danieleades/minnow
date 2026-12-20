@@ -1,38 +1,24 @@
-//! The size-guarantee trait: [`Bounded`].
-//!
-//! [`Encodeable`] (the codec tier) says a type can be encoded and decoded;
-//! `Bounded` adds the DCCL-style budget guarantee: a static, provable
-//! worst-case size for every value of the schema. Splitting the two makes
-//! unbounded models (open-ended varints, unbounded sequences, adaptive
-//! models) expressible as `Encodeable`-only types, while boundedness — and
-//! everything that depends on it, like [`size_report`](Bounded::size_report)
-//! and the pre-decode length window on
-//! [`decode_bytes`](Encodeable::decode_bytes) — propagates through the type
-//! system: a derived schema implements `Bounded` exactly when every field
-//! does, so asking an unbounded schema for its budget is a *compile* error,
-//! not a runtime `None`.
-
 use crate::{Encodeable, SizeReport, Weight};
 
-/// A type whose encoded size has a finite, statically-known worst case.
+/// A codec with a finite message size for each configuration.
 ///
-/// The bit methods describe ideal model costs. Only [`Self::wire_bounds`]
-/// accounts for the integer coder. Its default describes one uniform symbol
-/// with denominator [`Self::weight`]. Composite or nonuniform implementations
-/// must override it to match their actual symbol stream and keep
-/// [`Self::report`] consistent. Derived implementations do this automatically.
+/// Use [`Self::size_report`] to budget a packet. [`Encodeable::decode_bytes`]
+/// checks the same byte bounds before reading the message.
 ///
-/// A type with no finite worst case simply does not implement this trait —
-/// it remains encodeable, but has no budget, no size report, and no
-/// length-validated decode.
+/// # Implementing a custom model
+///
+/// The defaults describe one uniform symbol with [`Self::weight`] choices.
+/// For a composite or nonuniform model, implement [`Self::wire_bounds`] using
+/// the actual symbol widths. Combine successive fields with
+/// [`then`](crate::WireBounds::then), alternatives with
+/// [`either`](crate::WireBounds::either) and arrays with
+/// [`repeat`](crate::WireBounds::repeat). Include the tag in each alternative.
+/// If you override [`Self::report`], give it the same bounds.
+///
+/// The bit methods describe ideal costs. Override them when values have
+/// different costs or when their count can exceed [`u128::MAX`].
 pub trait Bounded: Encodeable {
-    /// The number of distinct values this type can encode under `config` — its
-    /// [`Weight`].
-    ///
-    /// This is the cardinality of the value set: the product of field weights
-    /// for structs/arrays, the sum of variant weights for enums/[`Option`], and
-    /// the model denominator for leaves. See [`Weight`] for the semiring this
-    /// belongs to.
+    /// Number of choices used for automatic enum weighting. See [`Weight`].
     fn weight(config: &Self::Config) -> Weight;
 
     /// Guaranteed length window for the actual symbol stream.
@@ -65,10 +51,9 @@ pub trait Bounded: Encodeable {
     /// A [`SizeReport`] describing the worst-case encoded size of this type,
     /// using its [`Default`] configuration.
     ///
-    /// This is the capacity-planning entry point: only a schema that is
-    /// `Bounded` all the way down has one, so a schema that silently gained
-    /// an unbounded field loses this method at *compile* time rather than
-    /// reporting a wrong budget.
+    /// Only a schema that is `Bounded` at every level has this method. Adding
+    /// an unbounded field therefore causes a compile error instead of an
+    /// incorrect budget.
     #[must_use]
     fn size_report() -> SizeReport
     where

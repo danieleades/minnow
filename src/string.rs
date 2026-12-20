@@ -1,4 +1,4 @@
-//! A model for `String` (issue #3): a bounded sequence of UTF-8 bytes.
+//! A model for `String` as a bounded sequence of UTF-8 bytes.
 
 use bitstream_io::{BitRead, BitWrite};
 
@@ -9,12 +9,8 @@ use crate::{
 
 /// The configuration for a [`String`] field: a maximum length **in bytes**.
 ///
-/// `String` is modelled as a bounded sequence of bytes (see
-/// [`crate::SeqModel`]), each byte uniform over all 256 values — i.e.
-/// `StringModel` is exactly `SeqModel<IntModel<u8>>` under the hood, with the
-/// byte model fixed to its full-range [`Default`]. Restricting the alphabet
-/// (e.g. printable ASCII, à la DCCL) would shrink the per-byte cost below 8
-/// bits, but is not implemented here — a documented follow-up.
+/// `String` is modelled as a [`crate::SeqModel`] of bytes. Each byte is uniform
+/// over all 256 values, using the full-range [`Default`] for `IntModel<u8>`.
 ///
 /// Every value round-trips as bytes; not every byte sequence is valid UTF-8,
 /// so decoding a corrupt stream can fail with
